@@ -13,6 +13,7 @@ function artifact_kernel_config_dump() {
 	artifact_input_variables[LINUXCONFIG]="${LINUXCONFIG}"
 	artifact_input_variables[ARMBIAN_KERNEL_DEB_NAME]="${LINUXFAMILY}-${BRANCH}"
 	artifact_input_variables[BRANCH]="${BRANCH}"
+	artifact_input_variables[RELEASE]="${RELEASE}"
 	artifact_input_variables[KERNEL_MAJOR_MINOR]="${KERNEL_MAJOR_MINOR}"
 	artifact_input_variables[KERNELSOURCE]="${KERNELSOURCE}"
 	artifact_input_variables[KERNELBRANCH]="${KERNELBRANCH}"
