@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Sat, 7 Nov 2026 22:55:19 +0300
+Subject: dt-bindings: pinctrl: amlogic,meson-pinctrl-common: Describe GPIO
+ interrupts
+
+The GPIO lines of the Meson pin controllers can raise interrupts, but
+only through the separate GPIO interrupt multiplexer
+(amlogic,meson-gpio-intc), which routes a pad to one of its few
+channels on demand. Consumers can only describe such an interrupt
+today by referencing the multiplexer directly with its own pad
+numbering, and gpiolib cannot translate a GPIO line to an interrupt at
+all.
+
+Allow the GPIO bank node to be an interrupt controller in a hierarchy
+with the multiplexer as interrupt-parent, using the GPIO line number
+and the trigger type as interrupt specifier, as gpio-controller nodes
+usually do. The properties are optional so that existing device trees
+stay valid; when present, the interrupt-parent is required since the
+default parent (the GIC) cannot serve GPIO lines.
+---
+ .../pinctrl/amlogic,meson-pinctrl-common.yaml   | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-common.yaml b/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-common.yaml
+index e707c222a07f..7c9ea05e6a66 100644
+--- a/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-common.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-common.yaml
+@@ -41,6 +41,23 @@ $defs:
+       gpio-ranges:
+         maxItems: 1
+ 
++      interrupt-controller:
++        description:
++          The GPIO bank has no interrupt logic of its own. Each line able
++          to raise an interrupt is routed through one of the few channels
++          of the GPIO interrupt multiplexer, which must be given as the
++          interrupt-parent of this node.
++
++      "#interrupt-cells":
++        const: 2
++        description:
++          The first cell is the GPIO line number, as in the gpios property,
++          the second cell is the trigger type (IRQ_TYPE_* from
++          <dt-bindings/interrupt-controller/irq.h>).
++
++    dependencies:
++      interrupt-controller: ["#interrupt-cells", interrupt-parent]
++
+     patternProperties:
+       "^.+-hog(-[0-9]+)?$":
+         type: object

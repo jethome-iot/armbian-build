@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Sat, 7 Nov 2026 22:55:40 +0300
+Subject: irqchip/meson-gpio: Discard stale edges when setting up an interrupt
+
+The multiplexer feeds the GIC through a filter block that selects a
+pad, an edge or level mode and an optional inversion. The GIC sees the
+output of that block and latches edges on it, also while the interrupt
+is masked or not requested at all.
+
+A channel keeps its pad selection and filter settings for as long as
+the interrupt is mapped, across free_irq() and request_irq(). Two kinds
+of edges can then be pending when the interrupt is set up again:
+
+ - an edge that happened on the pad while the interrupt was not
+   requested, latched with the previous trigger type;
+ - an edge that the reconfiguration itself produces: selecting the pad
+   in .alloc() or changing the mode or the polarity in .irq_set_type()
+   can make the output of the filter toggle.
+
+Either is delivered as soon as the interrupt is enabled, as a spurious
+interrupt for the new consumer.
+
+Clear the pending state of the GIC interrupt at the end of
+.irq_set_type() while no handler is installed, which is the case when
+request_irq() sets up the trigger type, and when the type is set before
+the interrupt is requested. Once a handler is installed, a type change
+keeps the pending state: the edge belongs to that consumer, also while
+the interrupt is not enabled yet (IRQF_NO_AUTOEN), and an edge arriving
+once the new type is programmed is a real one.
+---
+ drivers/irqchip/irq-meson-gpio.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/irqchip/irq-meson-gpio.c b/drivers/irqchip/irq-meson-gpio.c
+index 009576633ff7..814233c7770e 100644
+--- a/drivers/irqchip/irq-meson-gpio.c
++++ b/drivers/irqchip/irq-meson-gpio.c
+@@ -8,6 +8,7 @@
+ 
+ #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+ 
++#include <linux/interrupt.h>
+ #include <linux/io.h>
+ #include <linux/module.h>
+ #include <linux/irq.h>
+@@ -528,8 +529,24 @@ static int meson_gpio_irq_set_type(struct irq_data *data, unsigned int type)
+ 	if (ret)
+ 		return ret;
+ 
+-	return irq_chip_set_type_parent(data,
+-					meson_gpio_irq_type_output(type));
++	ret = irq_chip_set_type_parent(data, meson_gpio_irq_type_output(type));
++	if (ret)
++		return ret;
++
++	/*
++	 * A channel keeps its pad and filter settings while the interrupt is
++	 * mapped, and the GIC latches edges on its output also when nobody
++	 * has the interrupt requested. Reprogramming the filter can make that
++	 * output toggle as well. While no handler is installed, as when
++	 * request_irq() sets up the type, drop whatever got latched, so that
++	 * the new consumer only sees edges of its own trigger type. Once a
++	 * handler is installed, pending edges belong to it.
++	 */
++	if (!irq_has_action(data->irq))
++		return irq_chip_set_parent_state(data, IRQCHIP_STATE_PENDING,
++						 false);
++
++	return 0;
+ }
+ 
+ static struct irq_chip meson_gpio_irq_chip = {

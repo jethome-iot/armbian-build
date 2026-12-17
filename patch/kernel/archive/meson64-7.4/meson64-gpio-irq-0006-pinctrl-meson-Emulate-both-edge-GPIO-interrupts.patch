@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Sun, 8 Nov 2026 02:50:48 +0300
+Subject: pinctrl: meson: Emulate both-edge GPIO interrupts
+
+The GPIO interrupt multiplexer of most SoCs (Meson8, Meson8b, GXBB,
+GXL, AXG, G12A) can only follow one edge per channel and rejects
+IRQ_TYPE_EDGE_BOTH. Consumers that need both edges, such as the GPIO
+character device by default, cannot use these SoCs at all.
+
+Emulate both edges in the GPIO irqchip when the parent rejects them,
+the way pinctrl-msm does for a parent without dual edge support
+(c3c0c2e18d94 "pinctrl: qcom: Handle broken/missing PDC dual edge IRQs
+on sc7180"): arm the channel for the edge leading away from the current
+level of the line, and switch the flow handler to
+handle_fasteoi_ack_irq() so that the channel is re-armed from
+.irq_ack(), before the handlers run. The level is read again after
+arming and the arming repeated until it holds still, with a bound; if
+the line is still toggling then, the interrupt is pended again with
+irq_chip_retrigger_hierarchy().
+
+Any edge after the re-arming raises the interrupt again. Edges between
+the one that raised the interrupt and the re-arming are coalesced into
+it, so a consumer may see fewer interrupts than edges, but every change
+of the level is followed by a run of its handler, which then sees the
+level the line has settled at.
+
+Re-arming before the handlers matters: re-arming afterwards, from
+.irq_eoi(), would miss a line that returns to its previous level while
+the handlers run, since the channel is armed for the opposite edge at
+that time, and the consumer would never learn about the return.
+
+Everything runs under the interrupt descriptor lock, so a trigger type
+change cannot race with the re-arming. The emulation state of a line is
+cleared when its mapping is freed, since .irq_ack() is also invoked
+while a new mapping is allocated, before the parent is set up.
+
+Controllers with native support (SM1, A1, S4 and later) keep using it,
+with the flow handler installed by the GIC.
+---
+ drivers/pinctrl/meson/Kconfig         |   1 +
+ drivers/pinctrl/meson/pinctrl-meson.c | 119 +++++++++++++++++++++++++-
+ drivers/pinctrl/meson/pinctrl-meson.h |   1 +
+ 3 files changed, 117 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/pinctrl/meson/Kconfig b/drivers/pinctrl/meson/Kconfig
+index 4dae6def30de..8dff1d7d680e 100644
+--- a/drivers/pinctrl/meson/Kconfig
++++ b/drivers/pinctrl/meson/Kconfig
+@@ -10,6 +10,7 @@ menuconfig PINCTRL_MESON
+ 	select GPIOLIB
+ 	select GPIOLIB_IRQCHIP
+ 	select IRQ_DOMAIN_HIERARCHY
++	select IRQ_FASTEOI_HIERARCHY_HANDLERS
+ 	select REGMAP_MMIO
+ 
+ if PINCTRL_MESON
+diff --git a/drivers/pinctrl/meson/pinctrl-meson.c b/drivers/pinctrl/meson/pinctrl-meson.c
+index 59611a0dcca8..3ee352742f76 100644
+--- a/drivers/pinctrl/meson/pinctrl-meson.c
++++ b/drivers/pinctrl/meson/pinctrl-meson.c
+@@ -37,6 +37,7 @@
+  * below.
+  */
+ 
++#include <linux/bitmap.h>
+ #include <linux/device.h>
+ #include <linux/gpio/driver.h>
+ #include <linux/init.h>
+@@ -678,6 +679,104 @@ static void meson_pinctrl_irq_disable(struct irq_data *d)
+ 	gpiochip_disable_irq(chip, irqd_to_hwirq(d));
+ }
+ 
++/*
++ * Both-edge emulation
++ *
++ * Where the multiplexer only follows one edge per channel, an
++ * IRQ_TYPE_EDGE_BOTH interrupt is emulated by arming the channel for the
++ * edge leading away from the current level of the line. The flow
++ * handler becomes handle_fasteoi_ack_irq(), so that the channel is
++ * re-armed from .irq_ack(), before the handlers run. Any edge after the
++ * re-arming raises the interrupt again; edges between the one that
++ * raised the interrupt and the re-arming are coalesced into it, and the
++ * handlers see the level the line has settled at. A change of the level
++ * is therefore always followed by a run of the handlers.
++ *
++ * All of this runs with the descriptor lock held, which serializes it
++ * against trigger type changes of the same interrupt.
++ */
++
++#define MESON_PINCTRL_IRQ_EMU_TRIES	8
++
++static void meson_pinctrl_irq_emu_arm(struct irq_data *d)
++{
++	struct gpio_chip *chip = irq_data_get_irq_chip_data(d);
++	unsigned int offset = irqd_to_hwirq(d);
++	int tries = MESON_PINCTRL_IRQ_EMU_TRIES;
++	int level, armed;
++
++	level = meson_gpio_get(chip, offset);
++	do {
++		armed = level;
++		irq_chip_set_type_parent(d, armed ? IRQ_TYPE_EDGE_FALLING :
++						    IRQ_TYPE_EDGE_RISING);
++		level = meson_gpio_get(chip, offset);
++	} while (level != armed && --tries);
++
++	/*
++	 * The line keeps toggling and the edge armed for may have passed
++	 * already: pend the interrupt to come back here after this run.
++	 */
++	if (level != armed)
++		irq_chip_retrigger_hierarchy(d);
++}
++
++static void meson_pinctrl_irq_ack(struct irq_data *d)
++{
++	struct gpio_chip *chip = irq_data_get_irq_chip_data(d);
++	struct meson_pinctrl *pc = gpiochip_get_data(chip);
++
++	/*
++	 * Also called while the interrupt is being allocated, before the
++	 * parent is set up (__irq_do_set_handler()). The bit is clear then.
++	 */
++	if (test_bit(irqd_to_hwirq(d), pc->irq_edge_both))
++		meson_pinctrl_irq_emu_arm(d);
++}
++
++static int meson_pinctrl_irq_set_type(struct irq_data *d, unsigned int type)
++{
++	struct gpio_chip *chip = irq_data_get_irq_chip_data(d);
++	struct meson_pinctrl *pc = gpiochip_get_data(chip);
++	unsigned int offset = irqd_to_hwirq(d);
++	int ret;
++
++	ret = irq_chip_set_type_parent(d, type);
++
++	/* The multiplexer rejects both edges where it lacks support */
++	if (ret == -EINVAL && type == IRQ_TYPE_EDGE_BOTH) {
++		set_bit(offset, pc->irq_edge_both);
++		irq_set_handler_locked(d, handle_fasteoi_ack_irq);
++		meson_pinctrl_irq_emu_arm(d);
++		return 0;
++	}
++
++	/* Back to the flow handler the GIC installed */
++	if (!ret && test_and_clear_bit(offset, pc->irq_edge_both))
++		irq_set_handler_locked(d, handle_fasteoi_irq);
++
++	return ret;
++}
++
++static void meson_pinctrl_irq_domain_free(struct irq_domain *domain,
++					  unsigned int virq,
++					  unsigned int nr_irqs)
++{
++	struct gpio_chip *chip = domain->host_data;
++	struct meson_pinctrl *pc = gpiochip_get_data(chip);
++	unsigned int i;
++
++	/* A later mapping of the line must not start out emulated */
++	for (i = 0; i < nr_irqs; i++) {
++		struct irq_data *d = irq_domain_get_irq_data(domain, virq + i);
++
++		if (d)
++			clear_bit(irqd_to_hwirq(d), pc->irq_edge_both);
++	}
++
++	irq_domain_free_irqs_common(domain, virq, nr_irqs);
++}
++
+ static void meson_pinctrl_irq_print_chip(struct irq_data *d, struct seq_file *p)
+ {
+ 	struct gpio_chip *chip = irq_data_get_irq_chip_data(d);
+@@ -691,8 +790,9 @@ static const struct irq_chip meson_pinctrl_irq_chip = {
+ 	.irq_disable		= meson_pinctrl_irq_disable,
+ 	.irq_mask		= irq_chip_mask_parent,
+ 	.irq_unmask		= irq_chip_unmask_parent,
++	.irq_ack		= meson_pinctrl_irq_ack,
+ 	.irq_eoi		= irq_chip_eoi_parent,
+-	.irq_set_type		= irq_chip_set_type_parent,
++	.irq_set_type		= meson_pinctrl_irq_set_type,
+ 	.irq_set_affinity	= irq_chip_set_affinity_parent,
+ 	.irq_set_wake		= irq_chip_set_wake_parent,
+ 	.irq_print_chip		= meson_pinctrl_irq_print_chip,
+@@ -700,18 +800,26 @@ static const struct irq_chip meson_pinctrl_irq_chip = {
+ 	GPIOCHIP_IRQ_RESOURCE_HELPERS,
+ };
+ 
+-static void meson_pinctrl_irq_setup(struct meson_pinctrl *pc)
++static int meson_pinctrl_irq_setup(struct meson_pinctrl *pc)
+ {
+ 	struct gpio_irq_chip *girq = &pc->chip.irq;
+ 
++	pc->irq_edge_both = devm_bitmap_zalloc(pc->dev, pc->data->num_pins,
++					       GFP_KERNEL);
++	if (!pc->irq_edge_both)
++		return -ENOMEM;
++
+ 	gpio_irq_chip_set_chip(girq, &meson_pinctrl_irq_chip);
+ 	girq->fwnode = pc->fwnode;
+ 	girq->parent_domain = pc->irq_parent;
+ 	girq->child_to_parent_hwirq = meson_pinctrl_irq_child_to_parent_hwirq;
+ 	girq->populate_parent_alloc_arg = gpiochip_populate_parent_fwspec_twocell;
+ 	girq->init_valid_mask = meson_pinctrl_irq_init_valid_mask;
++	girq->child_irq_domain_ops.free = meson_pinctrl_irq_domain_free;
+ 	girq->handler = handle_bad_irq;
+ 	girq->default_type = IRQ_TYPE_NONE;
++
++	return 0;
+ }
+ 
+ static int meson_gpiolib_register(struct meson_pinctrl *pc)
+@@ -733,8 +841,11 @@ static int meson_gpiolib_register(struct meson_pinctrl *pc)
+ 	pc->chip.ngpio = pc->data->num_pins;
+ 	pc->chip.can_sleep = false;
+ 
+-	if (pc->irq_parent)
+-		meson_pinctrl_irq_setup(pc);
++	if (pc->irq_parent) {
++		ret = meson_pinctrl_irq_setup(pc);
++		if (ret)
++			return ret;
++	}
+ 
+ 	ret = gpiochip_add_data(&pc->chip, pc);
+ 	if (ret) {
+diff --git a/drivers/pinctrl/meson/pinctrl-meson.h b/drivers/pinctrl/meson/pinctrl-meson.h
+index b137aca67641..0fa3986a3b3d 100644
+--- a/drivers/pinctrl/meson/pinctrl-meson.h
++++ b/drivers/pinctrl/meson/pinctrl-meson.h
+@@ -135,6 +135,7 @@ struct meson_pinctrl {
+ 	struct gpio_chip chip;
+ 	struct fwnode_handle *fwnode;
+ 	struct irq_domain *irq_parent;
++	unsigned long *irq_edge_both;
+ };
+ 
+ #define FUNCTION(fn)							\

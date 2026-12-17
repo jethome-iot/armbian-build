@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Sat, 7 Nov 2026 23:01:27 +0300
+Subject: arm64: dts: amlogic: meson-axg: Describe the GPIO interrupts
+
+Make both GPIO banks interrupt controllers with the GPIO interrupt
+multiplexer as parent, so that GPIO lines can be used as interrupts
+through the GPIO controllers, by device tree consumers as well as with
+gpiod_to_irq().
+---
+ arch/arm64/boot/dts/amlogic/meson-axg.dtsi | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/amlogic/meson-axg.dtsi b/arch/arm64/boot/dts/amlogic/meson-axg.dtsi
+index c83c0da4be7c..8e93d1032eb7 100644
+--- a/arch/arm64/boot/dts/amlogic/meson-axg.dtsi
++++ b/arch/arm64/boot/dts/amlogic/meson-axg.dtsi
+@@ -373,6 +373,9 @@ gpio: bank@480 {
+ 					gpio-controller;
+ 					#gpio-cells = <2>;
+ 					gpio-ranges = <&pinctrl_periphs 0 0 86>;
++					interrupt-controller;
++					#interrupt-cells = <2>;
++					interrupt-parent = <&gpio_intc>;
+ 				};
+ 
+ 				i2c0_pins: i2c0 {
+@@ -1621,6 +1624,9 @@ gpio_ao: bank@14 {
+ 					gpio-controller;
+ 					#gpio-cells = <2>;
+ 					gpio-ranges = <&pinctrl_aobus 0 0 15>;
++					interrupt-controller;
++					#interrupt-cells = <2>;
++					interrupt-parent = <&gpio_intc>;
+ 				};
+ 
+ 				i2c_ao_sck_4_pins: i2c_ao_sck_4 {
