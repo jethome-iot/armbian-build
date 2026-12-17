@@ -5,8 +5,9 @@ Subject: pinctrl: meson: Emulate both-edge GPIO interrupts
 
 The GPIO interrupt multiplexer of most SoCs (Meson8, Meson8b, GXBB,
 GXL, AXG, G12A) can only follow one edge per channel and rejects
-IRQ_TYPE_EDGE_BOTH. Consumers that need both edges, such as the GPIO
-character device by default, cannot use these SoCs at all.
+IRQ_TYPE_EDGE_BOTH. Consumers that need both edges, such as the
+software debouncer of the GPIO character device or userspace tools
+watching both edges, cannot use these SoCs.
 
 Emulate both edges in the GPIO irqchip when the parent rejects them,
 the way pinctrl-msm does for a parent without dual edge support
@@ -37,6 +38,8 @@ while a new mapping is allocated, before the parent is set up.
 
 Controllers with native support (SM1, A1, S4 and later) keep using it,
 with the flow handler installed by the GIC.
+
+This change was written with an AI coding assistant (Claude).
 ---
  drivers/pinctrl/meson/Kconfig         |   1 +
  drivers/pinctrl/meson/pinctrl-meson.c | 119 +++++++++++++++++++++++++-

@@ -1,15 +1,14 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Viacheslav Bocharov <v@baodeep.com>
 Date: Sat, 7 Nov 2026 22:58:54 +0300
-Subject: pinctrl: meson: Add GPIO interrupts on top of the GPIO interrupt
- multiplexer
+Subject: pinctrl: meson: Add hierarchical GPIO interrupts
 
 The Meson GPIO banks have no interrupt logic. Interrupts are provided
 by the GPIO interrupt multiplexer (amlogic,meson-gpio-intc), which
-routes a pad to one of its channels (8 on most SoCs, 12 on S4 and
-later), each wired to a GIC interrupt. Consumers can use it today only
-by referencing the multiplexer directly in the device tree, and
-gpiod_to_irq() fails on every line since the GPIO chip has no irqchip.
+routes a pad to one of its channels, each wired to a GIC interrupt.
+Consumers can use it today only by referencing the multiplexer directly
+in the device tree, and gpiod_to_irq() fails on every line since the
+GPIO chip has no irqchip.
 
 Each line that can interrupt has its own route to the parent
 controller, so register a hierarchical gpiolib irqchip with the
@@ -43,6 +42,8 @@ probe.
 
 IRQ_TYPE_EDGE_BOTH is only available where the multiplexer supports it
 (SM1, A1, S4 and later); elsewhere the parent rejects it.
+
+This change was written with an AI coding assistant (Claude).
 ---
  drivers/pinctrl/meson/Kconfig         |   2 +
  drivers/pinctrl/meson/pinctrl-meson.c | 178 +++++++++++++++++++++++++-

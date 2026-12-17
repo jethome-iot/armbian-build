@@ -28,6 +28,9 @@ the interrupt is requested. Once a handler is installed, a type change
 keeps the pending state: the edge belongs to that consumer, also while
 the interrupt is not enabled yet (IRQF_NO_AUTOEN), and an edge arriving
 once the new type is programmed is a real one.
+
+The problem was found, and this fix written, with an AI coding
+assistant (Claude).
 ---
  drivers/irqchip/irq-meson-gpio.c | 21 +++++++++++++++++++--
  1 file changed, 19 insertions(+), 2 deletions(-)

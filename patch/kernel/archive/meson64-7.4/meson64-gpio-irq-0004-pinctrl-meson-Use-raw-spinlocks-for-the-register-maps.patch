@@ -14,6 +14,8 @@ callbacks to emulate both-edge triggers. Make the regmaps use raw
 spinlocks. Every access is a single register read or read-modify-write,
 so the critical sections stay short, and nothing changes without
 PREEMPT_RT.
+
+This change was written with an AI coding assistant (Claude).
 ---
  drivers/pinctrl/meson/pinctrl-meson.c | 1 +
  1 file changed, 1 insertion(+)
