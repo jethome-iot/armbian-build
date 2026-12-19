@@ -1,0 +1,212 @@
+From dc84288249572d30812863f7eea860a35d3d8e4c Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <adeep@lexina.in>
+Date: Tue, 3 Oct 2023 17:26:36 +0300
+Subject: [PATCH] Copy and update amlogic-2019 aml partition/keyman code to
+ mainline (fixes)
+
+Hook the Amlogic partition/keyman code into Kconfig and the Makefiles,
+and add the MMC command and EXT_CSD definitions it uses.
+
+With CONFIG_AML_STORAGE, mmc_init() calls aml_mmc_check_partitions()
+for an eMMC once it is up: the Amlogic partition table gets loaded from
+the reserved area (or rebuilt from the devicetree /partitions node) and
+the calibration patterns in the reserved area get checked. All the
+code is built only with CONFIG_AML_STORAGE and the other CONFIG_AML_*
+options, so boards that do not select them are not affected.
+---
+ cmd/Kconfig          |  5 +++++
+ cmd/Makefile         |  3 +++
+ common/Makefile      |  3 +++
+ disk/Kconfig         | 13 +++++++++++++
+ drivers/Kconfig      |  4 ++++
+ drivers/Makefile     |  3 +++
+ drivers/mmc/Makefile |  3 +++
+ drivers/mmc/mmc.c    |  7 +++++++
+ include/mmc.h        | 19 +++++++++++++++++++
+ 9 files changed, 60 insertions(+)
+
+diff --git a/cmd/Kconfig b/cmd/Kconfig
+index c64ca1807ef..797d181e72a 100644
+--- a/cmd/Kconfig
++++ b/cmd/Kconfig
+@@ -3104,6 +3104,11 @@ config MTDPARTS_DEFAULT
+ 	  Defines a default MTD partitioning scheme in the Linux MTD command
+ 	  line partitions format
+ 
++config AML_STORAGE
++	bool "aml storage support"
++	help
++	  storage cmd support
++
+ config CMD_ZFS
+ 	bool "zfs - Access of ZFS filesystem"
+ 	help
+diff --git a/cmd/Makefile b/cmd/Makefile
+index 7c3db81e524..1cf8b82118d 100644
+--- a/cmd/Makefile
++++ b/cmd/Makefile
+@@ -228,6 +228,9 @@ obj-$(CONFIG_CMD_ETHSW) += ethsw.o
+ obj-$(CONFIG_CMD_AXI) += axi.o
+ obj-$(CONFIG_CMD_PVBLOCK) += pvblock.o
+ 
++obj-$(CONFIG_AML_STORAGE) += storage.o
++obj-$(CONFIG_AML_STORAGE) += aml_mmc.o
++
+ # Power
+ obj-$(CONFIG_CMD_PMBUS) += pmbus.o
+ obj-$(CONFIG_CMD_PMIC) += pmic.o
+diff --git a/common/Makefile b/common/Makefile
+index d62ea34599e..a644a75a156 100644
+--- a/common/Makefile
++++ b/common/Makefile
+@@ -16,6 +16,9 @@ obj-$(CONFIG_AUTOBOOT) += autoboot.o
+ obj-$(CONFIG_BUTTON_CMD) += button_cmd.o
+ obj-y += version.o
+ 
++obj-$(CONFIG_AML_STORAGE) += partitions.o
++obj-$(CONFIG_AML_STORAGE) += aml_dt.o
++
+ # # boards
+ obj-y += board_f.o
+ obj-y += board_r.o
+diff --git a/disk/Kconfig b/disk/Kconfig
+index fc30c13cee2..7a8f6547676 100644
+--- a/disk/Kconfig
++++ b/disk/Kconfig
+@@ -149,4 +149,17 @@ config SPL_PARTITION_TYPE_GUID
+ 	  Activate the configuration of GUID type
+ 	  for EFI partition
+ 
++config AML_PARTITION
++	bool "Enable AML partition table"
++	depends on PARTITIONS
++	help
++	   "AML_PARTITION_HELP"
++
++config AML_GPT
++	bool "Enable AML GPT partition table"
++	depends on PARTITIONS
++	select RANDOM_UUID
++	help
++	   "AML_GPT_HELP"
++
+ endmenu
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index aa293df37c5..5de395478dc 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -160,6 +160,10 @@ source "drivers/watchdog/Kconfig"
+ 
+ source "drivers/xen/Kconfig"
+ 
++source "drivers/amlogic/Kconfig"
++
++source "drivers/efuse/Kconfig"
++
+ config PHYS_TO_BUS
+ 	bool "Custom physical to bus address mapping"
+ 	depends on !COMPILE_TEST
+diff --git a/drivers/Makefile b/drivers/Makefile
+index ff6853b06a2..85442e8399a 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -52,6 +52,9 @@ obj-$(CONFIG_$(PHASE_)VIDEO) += video/
+ 
+ obj-y += bus/
+ 
++obj-$(CONFIG_AML_DRIVER) += amlogic/
++obj-$(CONFIG_EFUSE) += efuse/
++
+ ifndef CONFIG_TPL_BUILD
+ ifndef CONFIG_VPL_BUILD
+ ifdef CONFIG_XPL_BUILD
+diff --git a/drivers/mmc/Makefile b/drivers/mmc/Makefile
+index 5130b46f29c..1498434a64e 100644
+--- a/drivers/mmc/Makefile
++++ b/drivers/mmc/Makefile
+@@ -5,6 +5,9 @@
+ 
+ obj-y += mmc.o
+ obj-$(CONFIG_$(PHASE_)DM_MMC) += mmc-uclass.o
++obj-$(CONFIG_AML_STORAGE) += mmc_aml.o
++obj-$(CONFIG_AML_STORAGE) += storage_emmc.o
++obj-$(CONFIG_AML_STORAGE) += aml_emmc_partition.o
+ 
+ ifdef CONFIG_$(PHASE_)DM_MMC
+ obj-$(CONFIG_$(PHASE_)BOOTSTD) += mmc_bootdev.o
+diff --git a/drivers/mmc/mmc.c b/drivers/mmc/mmc.c
+index 4835ce0c64b..759b5da836e 100644
+--- a/drivers/mmc/mmc.c
++++ b/drivers/mmc/mmc.c
+@@ -29,6 +29,9 @@
+ #include <div64.h>
+ #include <tee/optee.h>
+ #include "mmc_private.h"
++#if IS_ENABLED(CONFIG_AML_STORAGE)
++#include <amlstorage/emmc_partitions.h>
++#endif
+ 
+ #define DEFAULT_CMD6_TIMEOUT_MS  500
+ 
+@@ -3178,6 +3181,10 @@ int mmc_init(struct mmc *mmc)
+ 	if (CONFIG_IS_ENABLED(OPTEE) && mmc->capacity_rpmb > 0)
+ 		optee_rpmb_available();
+ 
++#if IS_ENABLED(CONFIG_AML_STORAGE)
++	aml_mmc_check_partitions(mmc);
++#endif
++
+ 	return err;
+ }
+ 
+diff --git a/include/mmc.h b/include/mmc.h
+index bf685a06a50..067f0f60331 100644
+--- a/include/mmc.h
++++ b/include/mmc.h
+@@ -106,6 +106,10 @@ struct bd_info;
+ #define MMC_CMD_SET_BLOCK_COUNT         23
+ #define MMC_CMD_WRITE_SINGLE_BLOCK	24
+ #define MMC_CMD_WRITE_MULTIPLE_BLOCK	25
++#define MMC_CMD_SET_WRITE_PROTECT	28
++#define MMC_CMD_CLR_WRITE_PROT		29
++#define MMC_CMD_SEND_WRITE_PROT		30
++#define MMC_CMD_SEND_WRITE_PROT_TYPE	31
+ #define MMC_CMD_ERASE_GROUP_START	35
+ #define MMC_CMD_ERASE_GROUP_END		36
+ #define MMC_CMD_ERASE			38
+@@ -212,6 +216,7 @@ static inline bool mmc_is_tuning_cmd(uint cmdidx)
+ /*
+  * EXT_CSD fields
+  */
++#define EXT_CSD_CLASS_6_CTRL		59	/* R/W/E_P */
+ #define EXT_CSD_BOOT_SIZE_MULT_MICRON	125	/* R/W, vendor specific field */
+ #define EXT_CSD_ENH_START_ADDR		136	/* R/W */
+ #define EXT_CSD_ENH_SIZE_MULT		140	/* R/W */
+@@ -236,6 +241,7 @@ static inline bool mmc_is_tuning_cmd(uint cmdidx)
+ #define EXT_CSD_HS_TIMING		185	/* R/W */
+ #define EXT_CSD_REV			192	/* RO */
+ #define EXT_CSD_CARD_TYPE		196	/* RO */
++#define EXT_CSD_DRIVER_STRENGTH		197	/* RO */
+ #define EXT_CSD_PART_SWITCH_TIME	199	/* RO */
+ #define EXT_CSD_SEC_CNT			212	/* RO, 4 bytes */
+ #define EXT_CSD_HC_WP_GRP_SIZE		221	/* RO */
+@@ -347,6 +353,19 @@ static inline bool mmc_is_tuning_cmd(uint cmdidx)
+ #define ENHNCD_SUPPORT		(0x2)
+ #define PART_ENH_ATTRIB		(0x1f)
+ 
++#define US_PWR_WP_DIS_BIT      1<<3
++#define US_PERM_WP_DIS_BIT     1<<4
++#define WP_CLEAR_TYPE          0
++#define WP_POWER_ON_TYPE       (1<<1)
++#define WP_TEMPORARY_TYPE      1
++#define WP_PERMANENT_TYPE      ((1<<0)|(1<<1))
++#define WP_TYPE_MASK           3
++#define WP_ENABLE_MASK         7
++#define WP_TEMPORARY_EN_BIT    0
++#define WP_POWER_ON_EN_BIT     (1<<0)
++#define WP_PERM_EN_BIT         (1<<2)
++#define WP_GRP_SIZE_MASK       31
++
+ #define MMC_QUIRK_RETRY_SEND_CID	BIT(0)
+ #define MMC_QUIRK_RETRY_SET_BLOCKLEN	BIT(1)
+ #define MMC_QUIRK_RETRY_APP_CMD	BIT(2)

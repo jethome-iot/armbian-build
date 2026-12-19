@@ -1,0 +1,33 @@
+From 4397dc5f3f5d3f7b1e0acd89634ea317e4655c7f Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Tue, 15 Dec 2026 10:14:24 +0300
+Subject: [PATCH] HACK: arm: dts: jethub-j80: limit eMMC to 24 MHz SDR
+
+Since commit f7e3eaebd30 ("mmc: meson: Parse devicetree properties")
+the meson-gx MMC driver takes max-frequency, mmc-ddr-1_8v and
+mmc-hs200-1_8v from the devicetree, so the old "limit to 24MHz" driver
+hack no longer has an effect. Limit the eMMC to 24 MHz and drop the
+DDR52 and HS200 capabilities in the U-Boot devicetree instead, which
+keeps the eMMC in High Speed SDR mode at 24 MHz as before.
+---
+ .../dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi b/arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi
+index b14f3d4e9c8..82a9b866f35 100644
+--- a/arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi
++++ b/arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi
+@@ -86,3 +86,13 @@
+ 	}; //End unifykey
+ };
+ 
++/*
++ * HACK: run the eMMC at 24 MHz in High Speed SDR mode, as the 24 MHz
++ * meson-gx MMC limit did before the driver started to honour the
++ * devicetree. Drop this to use the upstream eMMC settings.
++ */
++&sd_emmc_c {
++	max-frequency = <24000000>;
++	/delete-property/ mmc-ddr-1_8v;
++	/delete-property/ mmc-hs200-1_8v;
++};
