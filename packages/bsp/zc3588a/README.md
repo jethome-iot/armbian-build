@@ -6,6 +6,18 @@ Build the 4 GiB RK3588 eMMC model from the repository root.
 ./compile.sh build BOARD=zc3588a BRANCH=edge RELEASE=trixie BUILD_MINIMAL=yes BUILD_DESKTOP=no KERNEL_CONFIGURE=no
 ```
 
+To reuse a profile, copy it once. Run the desired build from the repository root.
+
+```sh
+mkdir -p userpatches
+cp -n packages/bsp/zc3588a/profiles/config-zc3588a-*.conf userpatches/
+./compile.sh build zc3588a-minimal
+./compile.sh build zc3588a-xfce
+```
+
+Both profiles follow edge and use the standard Armbian first login.
+The desktop profile selects the XFCE mid tier on Trixie.
+
 The GPT image includes U-Boot at sector 64 and an extlinux boot partition.
 Use standard Armbian first login. The DEBUG header uses 1500000 baud, 8N1.
 Use the second RJ45 counting from USB for DHCP (PCIe Realtek, r8169).
