@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+for state in /sys/kernel/debug/dri/[0-9]*/state; do
+    [ -r "$state" ] || continue
+    grep -q 'video_port1' "$state" || continue
+    id=${state%/state}
+    DRM_CARD=/dev/dri/card${id##*/}
+    crtc=$(sed -n 's/^crtc\[\([0-9]*\)\]: video_port1$/\1/p' "$state")
+    [ -n "$crtc" ] || continue
+    /usr/lib/zc3588a/cycle "$DRM_CARD" "$crtc"
+    exit 0
+done
+exit 1

@@ -1,0 +1,9 @@
+[Unit]
+Description=Reinitialize internal eDP on ZC-3588A
+After=sys-kernel-debug.mount
+Before=display-manager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/zc3588a/modeset
+[Install]
+WantedBy=multi-user.target
