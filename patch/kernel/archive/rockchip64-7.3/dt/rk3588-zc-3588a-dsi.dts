@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+#include "rk3588-zc-3588a.dtsi"
+
+&mipidcphy1 {
+	status = "okay";
+};
+
+&dsi1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "zc,zc-3588a-dsi-panel";
+		reg = <0>;
+		power-supply = <&vcc_lcd1>;
+		backlight = <&backlight>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi1_panel>;
+			};
+		};
+	};
+};
+
+&dsi1_in {
+	dsi1_vp3: endpoint {
+		remote-endpoint = <&vp3_dsi1>;
+	};
+};
+
+&dsi1_out {
+	dsi1_panel: endpoint {
+		remote-endpoint = <&panel_in>;
+	};
+};
+
+&vp3 {
+	vp3_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
+		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
+		remote-endpoint = <&dsi1_vp3>;
+	};
+};

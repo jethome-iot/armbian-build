@@ -1,0 +1,248 @@
+diff --git a/drivers/gpu/drm/panel/panel-zc3588a.c b/drivers/gpu/drm/panel/panel-zc3588a.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/gpu/drm/panel/panel-zc3588a.c
+@@ -0,0 +1,220 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* ZC-3588A fixed 1080p internal panel, DSI1 or eDP1. */
++#include <linux/delay.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regulator/consumer.h>
++#include <drm/drm_connector.h>
++#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_panel.h>
++
++struct zc_panel {
++	struct drm_panel panel;
++	struct mipi_dsi_device *dsi;
++	struct regulator *power;
++};
++
++/* DSI generic short writes (0x23), 3 ms after each pair. */
++static const u8 zc_init[][2] = {
++	{ 0x27, 0xaa },
++	{ 0x48, 0x02 },
++	{ 0xb6, 0x20 },
++	{ 0x01, 0x80 },
++	{ 0x02, 0x38 },
++	{ 0x03, 0x47 },
++	{ 0x04, 0xa0 },
++	{ 0x05, 0x14 },
++	{ 0x06, 0x64 },
++	{ 0x07, 0x00 },
++	{ 0x08, 0x0a },
++	{ 0x09, 0x0a },
++	{ 0x0a, 0x19 },
++	{ 0x0b, 0x82 },
++	{ 0x0c, 0x13 },
++	{ 0x0d, 0x01 },
++	{ 0x0e, 0x80 },
++	{ 0x0f, 0x20 },
++	{ 0x10, 0x20 },
++	{ 0x11, 0x03 },
++	{ 0x12, 0x1b },
++	{ 0x13, 0x53 },
++	{ 0x14, 0x01 },
++	{ 0x15, 0x23 },
++	{ 0x16, 0x40 },
++	{ 0x17, 0x00 },
++	{ 0x18, 0x01 },
++	{ 0x19, 0x23 },
++	{ 0x1a, 0x40 },
++	{ 0x1b, 0x00 },
++	{ 0x1e, 0x46 },
++	{ 0x51, 0x30 },
++	{ 0x1f, 0x10 },
++	{ 0x2a, 0x01 },
++};
++
++static int zc_prepare(struct drm_panel *panel)
++{
++	struct zc_panel *zc = container_of(panel, struct zc_panel, panel);
++	unsigned int i;
++	int ret;
++
++	ret = regulator_enable(zc->power);
++	if (ret)
++		return ret;
++
++	msleep(zc->dsi ? 100 : 210);
++	if (!zc->dsi)
++		return 0;
++
++	msleep(100);
++	for (i = 0; i < ARRAY_SIZE(zc_init); i++) {
++		ret = mipi_dsi_generic_write(zc->dsi, zc_init[i], 2);
++		if (ret < 0) {
++			dev_err(panel->dev, "DSI init pair %u failed: %d\n", i, ret);
++			regulator_disable(zc->power);
++			return ret;
++		}
++		usleep_range(3000, 4000);
++	}
++	return 0;
++}
++
++static int zc_backlight_delay(struct drm_panel *panel)
++{
++	struct zc_panel *zc = container_of(panel, struct zc_panel, panel);
++
++	msleep(zc->dsi ? 100 : 210);
++	return 0;
++}
++
++static int zc_unprepare(struct drm_panel *panel)
++{
++	struct zc_panel *zc = container_of(panel, struct zc_panel, panel);
++	int ret;
++
++	if (zc->dsi) {
++		ret = mipi_dsi_dcs_set_display_off(zc->dsi);
++		if (ret < 0)
++			dev_warn(panel->dev, "display off failed: %d\n", ret);
++		ret = mipi_dsi_dcs_enter_sleep_mode(zc->dsi);
++		if (ret < 0)
++			dev_warn(panel->dev, "sleep failed: %d\n", ret);
++	}
++	ret = regulator_disable(zc->power);
++	msleep(zc->dsi ? 100 : 210);
++	return ret;
++}
++
++static int zc_modes(struct drm_panel *panel, struct drm_connector *connector)
++{
++	struct zc_panel *zc = container_of(panel, struct zc_panel, panel);
++	static const struct drm_display_mode native = {
++		DRM_MODE("1920x1080", DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
++			 148500, 1920, 2136, 2180, 2200, 0,
++			 1080, 1100, 1105, 1125, 0,
++			 DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC),
++	};
++	struct drm_display_mode *mode = drm_mode_duplicate(connector->dev, &native);
++
++	if (!mode)
++		return -ENOMEM;
++	connector->display_info.width_mm = zc->dsi ? 330 : 350;
++	connector->display_info.height_mm = zc->dsi ? 200 : 210;
++	connector->display_info.bpc = 8;
++	drm_mode_probed_add(connector, mode);
++	return 1;
++}
++
++static const struct drm_panel_funcs zc_funcs = {
++	.prepare = zc_prepare,
++	.enable = zc_backlight_delay,
++	.disable = zc_backlight_delay, /* Same delay on both backlight transitions. */
++	.unprepare = zc_unprepare,
++	.get_modes = zc_modes,
++};
++
++static int zc_register(struct device *dev, struct mipi_dsi_device *dsi)
++{
++	struct zc_panel *zc;
++	int ret;
++
++	zc = devm_drm_panel_alloc(dev, struct zc_panel, panel, &zc_funcs,
++				  dsi ? DRM_MODE_CONNECTOR_DSI : DRM_MODE_CONNECTOR_eDP);
++	if (IS_ERR(zc))
++		return PTR_ERR(zc);
++	zc->dsi = dsi;
++	zc->panel.prepare_prev_first = !!dsi;
++	zc->power = devm_regulator_get(dev, "power");
++	if (IS_ERR(zc->power))
++		return dev_err_probe(dev, PTR_ERR(zc->power), "panel power\n");
++	ret = drm_panel_of_backlight(&zc->panel);
++	if (ret)
++		return ret;
++	return devm_drm_panel_add(dev, &zc->panel);
++}
++
++static int zc_dsi_probe(struct mipi_dsi_device *dsi)
++{
++	int ret;
++
++	dsi->lanes = 4;
++	dsi->format = MIPI_DSI_FMT_RGB888;
++	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
++			  MIPI_DSI_MODE_NO_EOT_PACKET | MIPI_DSI_MODE_LPM;
++	ret = zc_register(&dsi->dev, dsi);
++	if (ret)
++		return ret;
++	return devm_mipi_dsi_attach(&dsi->dev, dsi);
++}
++
++static int zc_edp_probe(struct platform_device *pdev)
++{
++	return zc_register(&pdev->dev, NULL);
++}
++
++static const struct of_device_id zc_edp_ids[] = {
++	{ .compatible = "zc,zc-3588a-edp-panel" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, zc_edp_ids);
++
++static const struct of_device_id zc_dsi_ids[] = {
++	{ .compatible = "zc,zc-3588a-dsi-panel" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, zc_dsi_ids);
++
++static struct platform_driver zc_edp = {
++	.driver = { .name = "zc3588a-edp", .of_match_table = zc_edp_ids },
++	.probe = zc_edp_probe,
++};
++
++static struct mipi_dsi_driver zc_dsi = {
++	.driver = { .name = "zc3588a-dsi", .of_match_table = zc_dsi_ids },
++	.probe = zc_dsi_probe,
++};
++
++static int __init zc_init_drivers(void)
++{
++	int ret;
++
++	ret = platform_driver_register(&zc_edp);
++	if (ret)
++		return ret;
++	ret = mipi_dsi_driver_register(&zc_dsi);
++	if (ret)
++		platform_driver_unregister(&zc_edp);
++	return ret;
++}
++module_init(zc_init_drivers);
++
++static void __exit zc_exit_drivers(void)
++{
++	mipi_dsi_driver_unregister(&zc_dsi);
++	platform_driver_unregister(&zc_edp);
++}
++module_exit(zc_exit_drivers);
++
++MODULE_DESCRIPTION("ZC-3588A internal display");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -136,4 +136,5 @@
+ obj-$(CONFIG_DRM_PANEL_VISIONOX_VTDR6130) += panel-visionox-vtdr6130.o
++obj-$(CONFIG_DRM_PANEL_ZC3588A) += panel-zc3588a.o
+ obj-$(CONFIG_DRM_PANEL_VISIONOX_R66451) += panel-visionox-r66451.o
+ obj-$(CONFIG_DRM_PANEL_WIDECHIPS_WS2401) += panel-widechips-ws2401.o
+ obj-$(CONFIG_DRM_PANEL_XINPENG_XPP055C272) += panel-xinpeng-xpp055c272.o
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -1415,4 +1415,10 @@
+ 	  Say Y here if you want to enable support for the Xinpeng
+ 	  XPP055C272 controller for 720x1280 LCD panels with MIPI/RGB/SPI
+ 	  system interfaces.
++
++config DRM_PANEL_ZC3588A
++	tristate "ZC-3588A internal 1080p panel"
++	depends on OF && DRM_MIPI_DSI && BACKLIGHT_CLASS_DEVICE
++	help
++	  Enable the fixed timing DSI1 or eDP1 panel on ZC-3588A boards.
+ endmenu
