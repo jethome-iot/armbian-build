@@ -80,3 +80,30 @@ function post_family_tweaks__zc3588a() {
 	chroot_sdcard systemctl --no-reload enable zc-modeset.service
 	chroot_sdcard systemctl --no-reload mask fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-save.timer
 }
+
+# Trixie ships Python 3.13. Its backports include the Rocket backend in Teflon.
+function post_family_tweaks__zc3588a_acceleration() {
+	[[ "${RELEASE}" == trixie ]] || return 0
+	local wheel="ai_edge_litert-2.3.0-cp313-cp313-manylinux_2_27_aarch64.whl"
+	local url="https://files.pythonhosted.org/packages/b2/ad/234674ab4781ff1822c26794488b5640512bc61011a6b3490bfecdc46aa1"
+	local sha="2ab71e4f5dfa65b3882634b42755f455f3e7415630d720200bd792733e15e257"
+	local file="${SRC}/cache/downloads/${wheel}"
+	mkdir -p "${SRC}/cache/downloads"
+	if [[ ! -f "$file" ]]; then
+		local tmp
+		tmp=$(mktemp "${file}.XXXXXX")
+		curl -fLsS --retry 3 "$url/$wheel" -o "$tmp" || return 1
+		echo "$sha  $tmp" | sha256sum -c - || return 1
+		mv "$tmp" "$file"
+	fi
+	echo "$sha  $file" | sha256sum -c - || return 1
+
+	do_with_retries 3 chroot_sdcard_apt_get_update
+	do_with_retries 3 chroot_sdcard_apt_get --no-install-recommends install -t trixie-backports \
+		libgl1-mesa-dri libegl-mesa0 libglx-mesa0 libgbm1 mesa-teflon-delegate
+	do_with_retries 3 chroot_sdcard_apt_get_install python3-numpy python3-packaging python3-flatbuffers \
+		libegl1 libgles2 v4l-utils gstreamer1.0-tools gstreamer1.0-plugins-base \
+		gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+	unzip -qo "$file" -d "${SDCARD}/usr/lib/python3/dist-packages/"
+	chroot_sdcard python3 -c "'from ai_edge_litert.interpreter import load_delegate'"
+}
