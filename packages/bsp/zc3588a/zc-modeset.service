@@ -1,9 +1,11 @@
 [Unit]
 Description=Reinitialize internal eDP on ZC-3588A
-After=sys-kernel-debug.mount
-Before=display-manager.service
+After=sys-kernel-debug.mount plymouth-start.service systemd-user-sessions.service
+Before=armbian-firstrun-gui.service display-manager.service
 [Service]
 Type=oneshot
+# LightDM normally quits Plymouth itself. Release DRM before the atomic commit.
+ExecStartPre=-/usr/bin/plymouth quit
 ExecStart=/usr/lib/zc3588a/modeset
 [Install]
 WantedBy=multi-user.target
