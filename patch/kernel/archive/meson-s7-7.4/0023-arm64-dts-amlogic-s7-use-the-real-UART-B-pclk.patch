@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Carlo Caione <ccaione@baylibre.com>
+Date: Fri, 11 Dec 2026 08:54:06 +0100
+Subject: [PATCH] arm64: dts: amlogic: s7: use the real UART B pclk
+
+uart_b lists the crystal for all three of its clocks because the S7
+clock controllers were not described when it was added.
+
+Point its pclk to CLKID_SYS_UART_B, so the UART holds its bus clock
+gate instead of leaving it without a user.
+
+Signed-off-by: Carlo Caione <ccaione@baylibre.com>
+---
+ arch/arm64/boot/dts/amlogic/amlogic-s7.dtsi | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/amlogic/amlogic-s7.dtsi b/arch/arm64/boot/dts/amlogic/amlogic-s7.dtsi
+index 4debca417fe8..ca56c127f2db 100644
+--- a/arch/arm64/boot/dts/amlogic/amlogic-s7.dtsi
++++ b/arch/arm64/boot/dts/amlogic/amlogic-s7.dtsi
+@@ -7,6 +7,7 @@
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/pinctrl/amlogic,pinctrl.h>
++#include <dt-bindings/clock/amlogic,s7-peripherals-clkc.h>
+ #include <dt-bindings/clock/amlogic,s7-pll-clkc.h>
+ #include <dt-bindings/power/amlogic,s7-pwrc.h>
+ #include "amlogic-s7-reset.h"
+@@ -220,7 +221,7 @@ uart_b: serial@7a000 {
+ 					     "amlogic,meson-s4-uart";
+ 				reg = <0x0 0x7a000 0x0 0x18>;
+ 				interrupts = <GIC_SPI 169 IRQ_TYPE_EDGE_RISING>;
+-				clocks = <&xtal>, <&xtal>, <&xtal>;
++				clocks = <&xtal>, <&clkc_periphs CLKID_SYS_UART_B>, <&xtal>;
+ 				clock-names = "xtal", "pclk", "baud";
+ 				status = "disabled";
+ 			};
