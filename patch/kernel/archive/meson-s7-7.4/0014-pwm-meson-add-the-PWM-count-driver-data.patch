@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xianwei Zhao <xianwei.zhao@amlogic.com>
+Date: Mon, 21 Dec 2026 10:58:00 +0000
+Subject: [PATCH] pwm: meson: add the PWM count driver data
+
+To prepare adding support for S6, S7 and S7D SoCs which don't have 2
+but 1 PWM outputs, make the various loops iterate using chip->npwm
+instead of the constant MESON_NUM_PWMS. Add npwm to struct
+meson_pwm_data, and set .npwm = 2 for existing variants.
+
+Reviewed-by: Alexandre Mergnat <amergnat@baylibre.com>
+Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
+---
+ drivers/pwm/pwm-meson.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/pwm/pwm-meson.c b/drivers/pwm/pwm-meson.c
+index 3a28c853089f..2f098fb9d4c6 100644
+--- a/drivers/pwm/pwm-meson.c
++++ b/drivers/pwm/pwm-meson.c
+@@ -108,6 +108,7 @@ struct meson_pwm_data {
+ 	int (*channels_init)(struct pwm_chip *chip);
+ 	bool has_constant;
+ 	bool has_polarity;
++	u8 npwm;
+ };
+ 
+ struct meson_pwm {
+@@ -440,7 +441,7 @@ static int meson_pwm_init_clocks_meson8b(struct pwm_chip *chip,
+ 	char name[255];
+ 	int err;
+ 
+-	for (i = 0; i < MESON_NUM_PWMS; i++) {
++	for (i = 0; i < chip->npwm; i++) {
+ 		struct meson_pwm_channel *channel = &meson->channels[i];
+ 		struct clk_parent_data div_parent = {}, gate_parent = {};
+ 		struct clk_init_data init = {};
+@@ -580,6 +581,7 @@ static int meson_pwm_init_channels_per_channel_clk(struct pwm_chip *chip)
+ static const struct meson_pwm_data pwm_meson8b_data = {
+ 	.parent_names = { "xtal", NULL, "fclk_div4", "fclk_div3" },
+ 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
++	.npwm = 2,
+ };
+ 
+ /*
+@@ -589,6 +591,7 @@ static const struct meson_pwm_data pwm_meson8b_data = {
+ static const struct meson_pwm_data pwm_gxbb_ao_data = {
+ 	.parent_names = { "xtal", "clk81", NULL, NULL },
+ 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_axg_ee_data = {
+@@ -596,6 +599,7 @@ static const struct meson_pwm_data pwm_axg_ee_data = {
+ 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
+ 	.has_constant = true,
+ 	.has_polarity = true,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_axg_ao_data = {
+@@ -603,6 +607,7 @@ static const struct meson_pwm_data pwm_axg_ao_data = {
+ 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
+ 	.has_constant = true,
+ 	.has_polarity = true,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_g12a_ee_data = {
+@@ -610,6 +615,7 @@ static const struct meson_pwm_data pwm_g12a_ee_data = {
+ 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
+ 	.has_constant = true,
+ 	.has_polarity = true,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_g12a_ao_ab_data = {
+@@ -617,6 +623,7 @@ static const struct meson_pwm_data pwm_g12a_ao_ab_data = {
+ 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
+ 	.has_constant = true,
+ 	.has_polarity = true,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_g12a_ao_cd_data = {
+@@ -624,22 +631,26 @@ static const struct meson_pwm_data pwm_g12a_ao_cd_data = {
+ 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
+ 	.has_constant = true,
+ 	.has_polarity = true,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_meson8_v2_data = {
+ 	.channels_init = meson_pwm_init_channels_meson8b_v2,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_meson_axg_v2_data = {
+ 	.channels_init = meson_pwm_init_channels_meson8b_v2,
+ 	.has_constant = true,
+ 	.has_polarity = true,
++	.npwm = 2,
+ };
+ 
+ static const struct meson_pwm_data pwm_s4_data = {
+ 	.channels_init = meson_pwm_init_channels_per_channel_clk,
+ 	.has_constant = true,
+ 	.has_polarity = true,
++	.npwm = 2,
+ };
+ 
+ static const struct of_device_id meson_pwm_matches[] = {
+@@ -699,9 +710,12 @@ static int meson_pwm_probe(struct platform_device *pdev)
+ {
+ 	struct pwm_chip *chip;
+ 	struct meson_pwm *meson;
++	const struct meson_pwm_data *pdata = of_device_get_match_data(&pdev->dev);
+ 	int err;
+ 
+-	chip = devm_pwmchip_alloc(&pdev->dev, MESON_NUM_PWMS, sizeof(*meson));
++	if (pdata->npwm > MESON_NUM_PWMS)
++		return -EINVAL;
++	chip = devm_pwmchip_alloc(&pdev->dev, pdata->npwm, sizeof(*meson));
+ 	if (IS_ERR(chip))
+ 		return PTR_ERR(chip);
+ 	meson = to_meson_pwm(chip);
+@@ -713,7 +727,7 @@ static int meson_pwm_probe(struct platform_device *pdev)
+ 	spin_lock_init(&meson->lock);
+ 	chip->ops = &meson_pwm_ops;
+ 
+-	meson->data = of_device_get_match_data(&pdev->dev);
++	meson->data = pdata;
+ 
+ 	err = meson->data->channels_init(chip);
+ 	if (err < 0)
