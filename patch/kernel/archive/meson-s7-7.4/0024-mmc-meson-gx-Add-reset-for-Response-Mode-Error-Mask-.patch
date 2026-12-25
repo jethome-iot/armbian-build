@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Rong Chen <rong.chen@amlogic.com>
+Date: Tue, 22 Dec 2026 17:50:32 +0800
+Subject: [PATCH] mmc: meson-gx: Add reset for Response Mode Error Mask (RMEM)
+
+For T7 and older SoC families, the RMEM has no effect. Starting from
+the SoC family A4, RMEM acts as an interrupt mask for the device status
+field received in R1/R1b responses.
+
+By clearing RMEM to zero, we mask these status bits from triggering
+unwanted hardware interrupts, leaving all device status validation
+to be handled by the software stack. This prevents controller hangs
+caused by spurious IRQs under specific device states, where the
+unexpected interrupt would block the MMC controller from completing
+data transmission on the bus.
+
+Cc: stable@vger.kernel.org # v6.10+
+Signed-off-by: Rong Chen <rong.chen@amlogic.com>
+---
+ drivers/mmc/host/meson-gx-mmc.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/mmc/host/meson-gx-mmc.c b/drivers/mmc/host/meson-gx-mmc.c
+index d2b9b5df9596..729d129e4985 100644
+--- a/drivers/mmc/host/meson-gx-mmc.c
++++ b/drivers/mmc/host/meson-gx-mmc.c
+@@ -113,6 +113,7 @@
+ #define SD_EMMC_CMD_RSP1 0x60
+ #define SD_EMMC_CMD_RSP2 0x64
+ #define SD_EMMC_CMD_RSP3 0x68
++#define SD_EMMC_CMD_RMEM 0x150
+ 
+ #define SD_EMMC_RXD 0x94
+ #define SD_EMMC_TXD 0x94
+@@ -1086,6 +1087,9 @@ static void meson_mmc_cfg_init(struct meson_host *host)
+ 	cfg |= CFG_ERR_ABORT;
+ 
+ 	writel(cfg, host->regs + SD_EMMC_CFG);
++
++	/* ignore status in response */
++	writel(0x0, host->regs + SD_EMMC_CMD_RMEM);
+ }
+ 
+ static int meson_mmc_card_busy(struct mmc_host *mmc)
