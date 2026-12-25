@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Thu, 17 Dec 2026 09:57:48 +0300
+Subject: arm64: dts: amlogic: Describe the GPIO interrupts on GX and G12
+
+Make the GPIO banks of GXBB, GXL/GXM and G12A/G12B/SM1 interrupt
+controllers with the GPIO interrupt multiplexer as parent, as for AXG,
+so that GPIO lines can be used as interrupts through the GPIO
+controllers, by device tree consumers as well as with gpiod_to_irq().
+---
+ arch/arm64/boot/dts/amlogic/meson-g12-common.dtsi | 6 ++++++
+ arch/arm64/boot/dts/amlogic/meson-gxbb.dtsi       | 6 ++++++
+ arch/arm64/boot/dts/amlogic/meson-gxl.dtsi        | 6 ++++++
+ 3 files changed, 18 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/amlogic/meson-g12-common.dtsi b/arch/arm64/boot/dts/amlogic/meson-g12-common.dtsi
+index 8c6f937e881e..57b127e68d34 100644
+--- a/arch/arm64/boot/dts/amlogic/meson-g12-common.dtsi
++++ b/arch/arm64/boot/dts/amlogic/meson-g12-common.dtsi
+@@ -288,6 +288,9 @@ gpio: bank@40 {
+ 						gpio-controller;
+ 						#gpio-cells = <2>;
+ 						gpio-ranges = <&periphs_pinctrl 0 0 86>;
++						interrupt-controller;
++						#interrupt-cells = <2>;
++						interrupt-parent = <&gpio_intc>;
+ 					};
+ 
+ 					cec_ao_a_h_pins: cec_ao_a_h {
+@@ -1797,6 +1800,9 @@ gpio_ao: bank@14 {
+ 					gpio-controller;
+ 					#gpio-cells = <2>;
+ 					gpio-ranges = <&ao_pinctrl 0 0 15>;
++					interrupt-controller;
++					#interrupt-cells = <2>;
++					interrupt-parent = <&gpio_intc>;
+ 				};
+ 
+ 				i2c_ao_sck_pins: i2c_ao_sck_pins {
+diff --git a/arch/arm64/boot/dts/amlogic/meson-gxbb.dtsi b/arch/arm64/boot/dts/amlogic/meson-gxbb.dtsi
+index a47019d96154..2b7fb6e8e666 100644
+--- a/arch/arm64/boot/dts/amlogic/meson-gxbb.dtsi
++++ b/arch/arm64/boot/dts/amlogic/meson-gxbb.dtsi
+@@ -99,6 +99,9 @@ gpio_ao: bank@14 {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
+ 			gpio-ranges = <&pinctrl_aobus 0 0 14>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++			interrupt-parent = <&gpio_intc>;
+ 		};
+ 
+ 		uart_ao_a_pins: uart_ao_a {
+@@ -383,6 +386,9 @@ gpio: bank@4b0 {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
+ 			gpio-ranges = <&pinctrl_periphs 0 0 119>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++			interrupt-parent = <&gpio_intc>;
+ 		};
+ 
+ 		emmc_pins: emmc {
+diff --git a/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi b/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi
+index f257fe3860f7..38e3171f8aad 100644
+--- a/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi
++++ b/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi
+@@ -157,6 +157,9 @@ gpio_ao: bank@14 {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
+ 			gpio-ranges = <&pinctrl_aobus 0 0 14>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++			interrupt-parent = <&gpio_intc>;
+ 		};
+ 
+ 		uart_ao_a_pins: uart_ao_a {
+@@ -381,6 +384,9 @@ gpio: bank@4b0 {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
+ 			gpio-ranges = <&pinctrl_periphs 0 0 100>;
++			interrupt-controller;
++			#interrupt-cells = <2>;
++			interrupt-parent = <&gpio_intc>;
+ 		};
+ 
+ 		emmc_pins: emmc {
