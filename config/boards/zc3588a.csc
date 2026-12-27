@@ -81,6 +81,18 @@ function post_family_tweaks__zc3588a() {
 	chroot_sdcard systemctl --no-reload mask fake-hwclock-load.service fake-hwclock-save.service fake-hwclock-save.timer
 }
 
+function post_family_tweaks__zc3588a_keyboard() {
+	[[ "${BUILD_DESKTOP}" == yes && "${DESKTOP_ENVIRONMENT}" == xfce ]] || return 0
+	local greeter="${SDCARD}/etc/lightdm/slick-greeter.conf"
+	[[ -f "$greeter" ]] || return 0
+
+	do_with_retries 3 chroot_sdcard_apt_get_install onboard
+	# Slick Greeter embeds Onboard in the login screen.
+	sed -i -e '/^[[:space:]]*onscreen-keyboard[[:space:]]*=/d' \
+		-e '/^\[Greeter\]$/a\
+onscreen-keyboard = true' "$greeter"
+}
+
 # Trixie ships Python 3.13. Its backports include the Rocket backend in Teflon.
 function post_family_tweaks__zc3588a_acceleration() {
 	[[ "${RELEASE}" == trixie ]] || return 0
