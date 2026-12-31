@@ -504,8 +504,8 @@
 
 	bus-width = <8>;
 	cap-mmc-highspeed;
-	/* placeholder clock rates: stay in high-speed mode for now */
-	max-frequency = <50000000>;
+	mmc-hs200-1_8v;
+	max-frequency = <200000000>;
 	non-removable;
 	disable-wp;
 
