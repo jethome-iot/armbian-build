@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Fri, 1 Jan 2027 09:24:26 +0300
+Subject: [PATCH] pmdomain: amlogic: s7: keep the eMMC and SD domains on
+
+The MMC driver has no suspend callbacks. It does not restore the controller
+registers after a power cycle of the domain. The first MMC access after
+resume locks up the SoC.
+
+Keep both domains on. No S7 board uses the third MMC port yet, so its domain
+does not change.
+
+Signed-off-by: Viacheslav Bocharov <v@baodeep.com>
+---
+ drivers/pmdomain/amlogic/meson-secure-pwrc.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pmdomain/amlogic/meson-secure-pwrc.c b/drivers/pmdomain/amlogic/meson-secure-pwrc.c
+index c424a1e76..cbeab7175 100644
+--- a/drivers/pmdomain/amlogic/meson-secure-pwrc.c
++++ b/drivers/pmdomain/amlogic/meson-secure-pwrc.c
+@@ -293,10 +293,11 @@ static const struct meson_secure_pwrc_domain_desc s7_pwrc_domains[] = {
+ 	SEC_PD(S7_DOS_VDEC,	0),
+ 	SEC_PD(S7_VPU_HDMI,	0),
+ 	SEC_PD(S7_USB_COMB,	0),
+-	SEC_PD(S7_SD_EMMC_C,	0),
++	/* The MMC driver does not restore the controllers after a power cycle */
++	SEC_PD(S7_SD_EMMC_C,	GENPD_FLAG_ALWAYS_ON),
+ 	SEC_PD(S7_GE2D,		0),
+ 	SEC_PD(S7_SD_EMMC_A,	0),
+-	SEC_PD(S7_SD_EMMC_B,	0),
++	SEC_PD(S7_SD_EMMC_B,	GENPD_FLAG_ALWAYS_ON),
+ 	/* ETH is for ethernet online wakeup, and should be always on */
+ 	SEC_PD(S7_ETH,		GENPD_FLAG_ALWAYS_ON),
+ 	SEC_PD(S7_AUCPU,	0),
