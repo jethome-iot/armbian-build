@@ -31,6 +31,8 @@
 		i2c4 = &i2c4;
 		/* U-Boot fills local-mac-address from the eFuse MAC */
 		ethernet0 = &ethmac;
+		rtc0 = &rtc;
+		rtc1 = &vrtc;
 	};
 
 	chosen {
@@ -41,6 +43,12 @@
 	memory@0 {
 		device_type = "memory";
 		reg = <0x0 0x0 0x0 0x80000000>;
+	};
+
+	/* The firmware wakes the SoC after the time in this register */
+	vrtc: rtc@fe010288 {
+		compatible = "amlogic,meson-vrtc";
+		reg = <0x0 0xfe010288 0x0 0x4>;
 	};
 
 	reserved-memory {
@@ -625,10 +633,10 @@
 	pinctrl-names = "default";
 	clock-frequency = <100000>;
 
+	/* The alarm of this RTC does not wake the board, vrtc does */
 	rtc: rtc@51 {
 		compatible = "nxp,pcf8563";
 		reg = <0x51>;
-		wakeup-source;
 	};
 
 	atecc608a: crypto@60 {
