@@ -366,6 +366,12 @@
  * the mainline meson-s4.dtsi.
  */
 &apb {
+	watchdog@2100 {
+		compatible = "amlogic,s7-wdt", "amlogic,t7-wdt";
+		reg = <0x0 0x2100 0x0 0x10>;
+		clocks = <&xtal>;
+	};
+
 	cpu_temp: temperature-sensor@20000 {
 		compatible = "amlogic,s7-thermal";
 		reg = <0x0 0x20000 0x0 0x50>;
