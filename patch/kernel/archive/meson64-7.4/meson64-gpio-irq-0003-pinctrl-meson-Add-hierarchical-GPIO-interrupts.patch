@@ -1,0 +1,306 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Sat, 7 Nov 2026 22:58:54 +0300
+Subject: pinctrl: meson: Add hierarchical GPIO interrupts
+
+The Meson GPIO banks have no interrupt logic. Interrupts are provided
+by the GPIO interrupt multiplexer (amlogic,meson-gpio-intc), which
+routes a pad to one of its channels, each wired to a GIC interrupt.
+Consumers can use it today only by referencing the multiplexer directly
+in the device tree, and gpiod_to_irq() fails on every line since the
+GPIO chip has no irqchip.
+
+Each line that can interrupt has its own route to the parent
+controller, so register a hierarchical gpiolib irqchip with the
+multiplexer domain as parent:
+
+ - child_to_parent_hwirq() translates the GPIO offset to the pad number
+   of the multiplexer using the interrupt ranges already described in
+   the bank tables; lines outside these ranges are excluded through
+   the valid mask;
+ - the multiplexer claims a channel when the interrupt is allocated and
+   gives it back when the mapping is disposed of, as it does for its
+   direct consumers;
+ - mask, unmask, eoi, trigger type, affinity and wakeup are forwarded
+   to the parent, enable and disable additionally report the state to
+   gpiolib as required for IRQCHIP_IMMUTABLE chips;
+ - IRQCHIP_SET_TYPE_MASKED is set since reprogramming a channel can
+   glitch its output, as on the multiplexer itself.
+
+The parent is the interrupt-parent of the GPIO bank node, which opts in
+by being an interrupt-controller. Device trees without these properties
+keep working as before, without GPIO interrupts.
+
+GPIO interrupts are optional, and the pin controller must come up even
+without them, since the whole board depends on it. A parent that is not
+an available GPIO interrupt multiplexer only disables them. A
+multiplexer that has no domain yet is waited for only as long as the
+driver core waits for optional suppliers
+(driver_deferred_probe_check_state()): its driver may be a module that
+can only be loaded once this pin controller has probed, or may fail to
+probe.
+
+IRQ_TYPE_EDGE_BOTH is only available where the multiplexer supports it
+(SM1, A1, S4 and later); elsewhere the parent rejects it.
+
+This change was written with an AI coding assistant (Claude).
+---
+ drivers/pinctrl/meson/Kconfig         |   2 +
+ drivers/pinctrl/meson/pinctrl-meson.c | 178 +++++++++++++++++++++++++-
+ drivers/pinctrl/meson/pinctrl-meson.h |   1 +
+ 3 files changed, 178 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/pinctrl/meson/Kconfig b/drivers/pinctrl/meson/Kconfig
+index 1af4fc320f42..4dae6def30de 100644
+--- a/drivers/pinctrl/meson/Kconfig
++++ b/drivers/pinctrl/meson/Kconfig
+@@ -8,6 +8,8 @@ menuconfig PINCTRL_MESON
+ 	select PINCONF
+ 	select GENERIC_PINCONF
+ 	select GPIOLIB
++	select GPIOLIB_IRQCHIP
++	select IRQ_DOMAIN_HIERARCHY
+ 	select REGMAP_MMIO
+ 
+ if PINCTRL_MESON
+diff --git a/drivers/pinctrl/meson/pinctrl-meson.c b/drivers/pinctrl/meson/pinctrl-meson.c
+index 6540ac59eb95..ff9ea09d3f16 100644
+--- a/drivers/pinctrl/meson/pinctrl-meson.c
++++ b/drivers/pinctrl/meson/pinctrl-meson.c
+@@ -32,17 +32,20 @@
+  * set of bits in the register sets described above; the same register
+  * can be shared by more banks with different offsets.
+  *
+- * In addition to this there are some registers shared between all
+- * banks that control the IRQ functionality. This feature is not
+- * supported at the moment by the driver.
++ * The banks have no interrupt logic of their own. A separate GPIO
++ * interrupt multiplexer routes pads to the GIC, see "GPIO interrupts"
++ * below.
+  */
+ 
+ #include <linux/device.h>
+ #include <linux/gpio/driver.h>
+ #include <linux/init.h>
+ #include <linux/io.h>
++#include <linux/irq.h>
++#include <linux/irqdomain.h>
+ #include <linux/of.h>
+ #include <linux/of_address.h>
++#include <linux/of_irq.h>
+ #include <linux/pinctrl/pinconf-generic.h>
+ #include <linux/pinctrl/pinconf.h>
+ #include <linux/pinctrl/pinctrl.h>
+@@ -602,6 +605,115 @@ static int meson_gpio_get(struct gpio_chip *chip, unsigned gpio)
+ 	return !!(val & BIT(bit));
+ }
+ 
++/*
++ * GPIO interrupts
++ *
++ * Any GPIO line of a bank listed with an interrupt range can be routed
++ * by the GPIO interrupt multiplexer ("amlogic,meson-gpio-intc") to one
++ * of its few channels, each wired to a GIC interrupt. The GPIO irqchip
++ * is a hierarchical layer on top of the multiplexer: a line is
++ * translated to the pad number of the multiplexer, which claims a
++ * channel when the interrupt is allocated and releases it when the
++ * interrupt mapping is disposed of. Everything else is forwarded to the
++ * parent.
++ */
++
++static int meson_pinctrl_irq_pad(struct meson_pinctrl *pc, unsigned int offset)
++{
++	const struct meson_bank *bank;
++	int pad;
++
++	if (meson_get_bank(pc, offset, &bank) || bank->irq_first < 0)
++		return -EINVAL;
++
++	pad = offset - bank->first + bank->irq_first;
++	if (pad > bank->irq_last)
++		return -EINVAL;
++
++	return pad;
++}
++
++static int meson_pinctrl_irq_child_to_parent_hwirq(struct gpio_chip *chip,
++						   unsigned int child,
++						   unsigned int child_type,
++						   unsigned int *parent,
++						   unsigned int *parent_type)
++{
++	int pad = meson_pinctrl_irq_pad(gpiochip_get_data(chip), child);
++
++	if (pad < 0)
++		return pad;
++
++	*parent = pad;
++	*parent_type = child_type;
++
++	return 0;
++}
++
++static void meson_pinctrl_irq_init_valid_mask(struct gpio_chip *chip,
++					      unsigned long *valid_mask,
++					      unsigned int ngpios)
++{
++	struct meson_pinctrl *pc = gpiochip_get_data(chip);
++	unsigned int offset;
++
++	for (offset = 0; offset < ngpios; offset++)
++		if (meson_pinctrl_irq_pad(pc, offset) < 0)
++			clear_bit(offset, valid_mask);
++}
++
++static void meson_pinctrl_irq_enable(struct irq_data *d)
++{
++	struct gpio_chip *chip = irq_data_get_irq_chip_data(d);
++
++	gpiochip_enable_irq(chip, irqd_to_hwirq(d));
++	irq_chip_enable_parent(d);
++}
++
++static void meson_pinctrl_irq_disable(struct irq_data *d)
++{
++	struct gpio_chip *chip = irq_data_get_irq_chip_data(d);
++
++	irq_chip_disable_parent(d);
++	gpiochip_disable_irq(chip, irqd_to_hwirq(d));
++}
++
++static void meson_pinctrl_irq_print_chip(struct irq_data *d, struct seq_file *p)
++{
++	struct gpio_chip *chip = irq_data_get_irq_chip_data(d);
++
++	seq_puts(p, chip->label);
++}
++
++static const struct irq_chip meson_pinctrl_irq_chip = {
++	.name			= "meson-gpio",
++	.irq_enable		= meson_pinctrl_irq_enable,
++	.irq_disable		= meson_pinctrl_irq_disable,
++	.irq_mask		= irq_chip_mask_parent,
++	.irq_unmask		= irq_chip_unmask_parent,
++	.irq_eoi		= irq_chip_eoi_parent,
++	.irq_set_type		= irq_chip_set_type_parent,
++	.irq_set_affinity	= irq_chip_set_affinity_parent,
++	.irq_set_wake		= irq_chip_set_wake_parent,
++	.irq_print_chip		= meson_pinctrl_irq_print_chip,
++	.flags			= IRQCHIP_IMMUTABLE | IRQCHIP_SET_TYPE_MASKED,
++	GPIOCHIP_IRQ_RESOURCE_HELPERS,
++};
++
++static void meson_pinctrl_irq_setup(struct meson_pinctrl *pc)
++{
++	struct gpio_irq_chip *girq = &pc->chip.irq;
++
++	gpio_irq_chip_set_chip(girq, &meson_pinctrl_irq_chip);
++	girq->fwnode = pc->fwnode;
++	girq->parent_domain = pc->irq_parent;
++	girq->child_to_parent_hwirq = meson_pinctrl_irq_child_to_parent_hwirq;
++	girq->populate_parent_alloc_arg = gpiochip_populate_parent_fwspec_twocell;
++	girq->init_valid_mask = meson_pinctrl_irq_init_valid_mask;
++	girq->handler = handle_bad_irq;
++	girq->default_type = IRQ_TYPE_NONE;
++}
++
+ static int meson_gpiolib_register(struct meson_pinctrl *pc)
+ {
+ 	int ret;
+@@ -621,6 +733,9 @@ static int meson_gpiolib_register(struct meson_pinctrl *pc)
+ 	pc->chip.ngpio = pc->data->num_pins;
+ 	pc->chip.can_sleep = false;
+ 
++	if (pc->irq_parent)
++		meson_pinctrl_irq_setup(pc);
++
+ 	ret = gpiochip_add_data(&pc->chip, pc);
+ 	if (ret) {
+ 		dev_err(pc->dev, "can't add gpio chip %s\n",
+@@ -662,10 +777,63 @@ static struct regmap *meson_map_resource(struct meson_pinctrl *pc,
+ 	return devm_regmap_init_mmio(pc->dev, base, &meson_regmap_config);
+ }
+ 
++/*
++ * GPIO interrupts are optional and must never cost the pin controller,
++ * which the whole board depends on: device tree errors only disable
++ * them, and the probe waits for the multiplexer only as long as the
++ * driver core waits for optional suppliers. Its driver can be a module
++ * that is only reachable through this pin controller.
++ */
++static int meson_pinctrl_parse_irq_parent(struct meson_pinctrl *pc,
++					  struct device_node *gpio_np)
++{
++	struct device_node *parent_np;
++	struct irq_domain *parent;
++	int ret;
++
++	/* Device trees without GPIO interrupt support */
++	if (!of_property_present(gpio_np, "interrupt-controller"))
++		return 0;
++
++	if (!IS_ENABLED(CONFIG_MESON_IRQ_GPIO)) {
++		dev_warn(pc->dev,
++			 "GPIO interrupts need CONFIG_MESON_IRQ_GPIO\n");
++		return 0;
++	}
++
++	parent_np = of_irq_find_parent(gpio_np);
++	if (!parent_np ||
++	    !of_device_is_compatible(parent_np, "amlogic,meson-gpio-intc") ||
++	    !of_device_is_available(parent_np)) {
++		dev_warn(pc->dev,
++			 "no usable GPIO interrupt multiplexer as interrupt parent\n");
++		of_node_put(parent_np);
++		return 0;
++	}
++
++	parent = irq_find_host(parent_np);
++	of_node_put(parent_np);
++	if (parent) {
++		pc->irq_parent = parent;
++		return 0;
++	}
++
++	ret = driver_deferred_probe_check_state(pc->dev);
++	if (ret == -EPROBE_DEFER)
++		return dev_err_probe(pc->dev, ret,
++				     "GPIO interrupt multiplexer not ready\n");
++
++	dev_warn(pc->dev,
++		 "GPIO interrupt multiplexer missing, no GPIO interrupts\n");
++
++	return 0;
++}
++
+ static int meson_pinctrl_parse_dt(struct meson_pinctrl *pc)
+ {
+ 	struct device_node *gpio_np;
+ 	unsigned int chips;
++	int ret;
+ 
+ 	chips = gpiochip_node_count(pc->dev);
+ 	if (!chips) {
+@@ -706,6 +874,10 @@ static int meson_pinctrl_parse_dt(struct meson_pinctrl *pc)
+ 		pc->reg_ds = NULL;
+ 	}
+ 
++	ret = meson_pinctrl_parse_irq_parent(pc, gpio_np);
++	if (ret)
++		return ret;
++
+ 	if (pc->data->parse_dt)
+ 		return pc->data->parse_dt(pc);
+ 
+diff --git a/drivers/pinctrl/meson/pinctrl-meson.h b/drivers/pinctrl/meson/pinctrl-meson.h
+index 7883ea31a001..b137aca67641 100644
+--- a/drivers/pinctrl/meson/pinctrl-meson.h
++++ b/drivers/pinctrl/meson/pinctrl-meson.h
+@@ -134,6 +134,7 @@ struct meson_pinctrl {
+ 	struct regmap *reg_ds;
+ 	struct gpio_chip chip;
+ 	struct fwnode_handle *fwnode;
++	struct irq_domain *irq_parent;
+ };
+ 
+ #define FUNCTION(fn)							\

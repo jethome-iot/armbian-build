@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Sat, 7 Nov 2026 23:02:26 +0300
+Subject: pinctrl: meson: Use raw spinlocks for the register maps
+
+The regmaps of the pin controller are MMIO maps, protected by a
+spinlock_t by default. On PREEMPT_RT that is a sleeping lock, which
+must not be taken from the irqchip callbacks: genirq invokes them with
+the raw spinlock of the interrupt descriptor held, from hard interrupt
+context for the flow handler callbacks.
+
+The GPIO irqchip is going to read the level of a line from such
+callbacks to emulate both-edge triggers. Make the regmaps use raw
+spinlocks. Every access is a single register read or read-modify-write,
+so the critical sections stay short, and nothing changes without
+PREEMPT_RT.
+
+This change was written with an AI coding assistant (Claude).
+---
+ drivers/pinctrl/meson/pinctrl-meson.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/pinctrl/meson/pinctrl-meson.c b/drivers/pinctrl/meson/pinctrl-meson.c
+index ff9ea09d3f16..59611a0dcca8 100644
+--- a/drivers/pinctrl/meson/pinctrl-meson.c
++++ b/drivers/pinctrl/meson/pinctrl-meson.c
+@@ -750,6 +750,7 @@ static struct regmap_config meson_regmap_config = {
+ 	.reg_bits = 32,
+ 	.val_bits = 32,
+ 	.reg_stride = 4,
++	.use_raw_spinlock = true,
+ };
+ 
+ static struct regmap *meson_map_resource(struct meson_pinctrl *pc,
