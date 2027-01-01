@@ -157,6 +157,15 @@
 		regulator-always-on;
 	};
 
+	/* 5 V of the external USB host connector (Type-C) */
+	usb_pwr: regulator-usb-pwr {
+		compatible = "regulator-fixed";
+		regulator-name = "USB_PWR_ON";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpioz 3 GPIO_ACTIVE_LOW>;
+	};
+
 	/* GPIOH_6 drives PR1: high selects 3.3 V, low selects 1.8 V */
 	vqmmc_sd: regulator-vqmmc-sd {
 		compatible = "regulator-gpio";
@@ -372,6 +381,9 @@
 		clocks = <&xtal>;
 	};
 
+	ao_secure: ao-secure@10220 {
+	};
+
 	cpu_temp: temperature-sensor@20000 {
 		compatible = "amlogic,s7-thermal";
 		reg = <0x0 0x20000 0x0 0x50>;
@@ -442,6 +454,32 @@
 		power-domains = <&pwrc PWRC_S7_SD_EMMC_C_ID>;
 		no-sdio;
 		no-sd;
+		status = "disabled";
+	};
+
+	usb1: usb@340000 {
+		compatible = "amlogic,s7-usb";
+		reg = <0x0 0x340000 0x0 0x8000>;
+		interrupts = <GIC_SPI 130 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&clkc_periphs CLKID_SYS_USB>;
+		resets = <&reset RESET_USB1>;
+		power-domains = <&pwrc PWRC_S7_USB_COMB_ID>;
+		phys = <&usb2_phy1>;
+		phy-names = "usb2-phy";
+		status = "disabled";
+	};
+
+	usb2_phy1: phy@34c000 {
+		compatible = "amlogic,s7-usb2-phy";
+		reg = <0x0 0x34c000 0x0 0x60>,
+		      <0x0 0x348000 0x0 0x10>;
+		/* The firmware names this clock after the other port */
+		clocks = <&clkc_periphs CLKID_SYS_USB>,
+			 <&scmi_clk CLKID_SCMI_USB0_PLL_OSC>;
+		clock-names = "bus", "pll";
+		resets = <&reset RESET_USBPHY21>;
+		amlogic,trim = <&ao_secure 0x110>;
+		#phy-cells = <0>;
 		status = "disabled";
 	};
 
@@ -533,6 +571,16 @@
 
 	vmmc-supply = <&vddao_3v3>;
 	vqmmc-supply = <&vqmmc_sd>;
+};
+
+/* USB host: two hubs with the external connector and the UXM slots */
+&usb1 {
+	status = "okay";
+};
+
+&usb2_phy1 {
+	status = "okay";
+	phy-supply = <&usb_pwr>;
 };
 
 /* Base board: EEPROM, UXM slot control, 1-Wire master */

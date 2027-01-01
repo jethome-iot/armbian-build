@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Fri, 1 Jan 2027 08:48:49 +0300
+Subject: [PATCH] usb: host: xhci-plat: add Amlogic S7 support
+
+The S7 has the same controller as the T7 and needs the same quirks.
+A role bit selects host or device mode. Clear the bit to get the host.
+
+Signed-off-by: Viacheslav Bocharov <v@baodeep.com>
+---
+ drivers/usb/host/xhci-plat.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/drivers/usb/host/xhci-plat.c b/drivers/usb/host/xhci-plat.c
+index f64d29e1b..3cd9df00b 100644
+--- a/drivers/usb/host/xhci-plat.c
++++ b/drivers/usb/host/xhci-plat.c
+@@ -124,6 +124,24 @@ static const struct xhci_plat_priv xhci_plat_amlogic_t7 = {
+ 	.quirks = XHCI_NO_64BIT_SUPPORT | XHCI_RESET_ON_RESUME,
+ };
+ 
++/* Role select of the controller: 0 is host, 1 is device */
++#define AMLOGIC_S7_ROLE			0x20fc
++#define AMLOGIC_S7_ROLE_DEVICE		BIT(0)
++
++static int xhci_amlogic_s7_init_quirk(struct usb_hcd *hcd)
++{
++	u32 val = readl(hcd->regs + AMLOGIC_S7_ROLE);
++
++	writel(val & ~AMLOGIC_S7_ROLE_DEVICE, hcd->regs + AMLOGIC_S7_ROLE);
++
++	return 0;
++}
++
++static const struct xhci_plat_priv xhci_plat_amlogic_s7 = {
++	.init_quirk = xhci_amlogic_s7_init_quirk,
++	.quirks = XHCI_NO_64BIT_SUPPORT | XHCI_RESET_ON_RESUME,
++};
++
+ static const struct xhci_plat_priv xhci_plat_brcm = {
+ 	.quirks = XHCI_RESET_ON_RESUME | XHCI_SUSPEND_RESUME_CLKS,
+ };
+@@ -151,6 +169,9 @@ static const struct of_device_id usb_xhci_of_match[] = {
+ 	}, {
+ 		.compatible = "brcm,bcm7445-xhci",
+ 		.data = &xhci_plat_brcm,
++	}, {
++		.compatible = "amlogic,s7-usb",
++		.data = &xhci_plat_amlogic_s7,
+ 	}, {
+ 		.compatible = "amlogic,t7-usb",
+ 		.data = &xhci_plat_amlogic_t7,
