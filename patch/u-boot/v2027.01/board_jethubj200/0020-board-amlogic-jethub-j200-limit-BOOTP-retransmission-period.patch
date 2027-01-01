@@ -1,0 +1,26 @@
+From 06004b41441daa5b3d5069c8bff3772b6cb6ab58 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Tue, 15 Dec 2026 10:14:24 +0300
+Subject: [PATCH] board: amlogic: jethub-j200: limit BOOTP retransmission
+ period to 2 s
+
+Commit e6bca3305bb ("net: bootp: BOOTP/DHCPv4 retransmission
+improvements") lets the BOOTP/DHCP retransmission period grow up to
+60 s. Set bootpretransmitperiodmax=2000 in the default environment to
+keep retransmissions at most 2 s apart, as before.
+---
+ board/amlogic/jethub-j200/jethub-j200.env | 5 +++++
+ 1 file changed, 5 insertions(+)
+ create mode 100644 board/amlogic/jethub-j200/jethub-j200.env
+
+diff --git a/board/amlogic/jethub-j200/jethub-j200.env b/board/amlogic/jethub-j200/jethub-j200.env
+new file mode 100644
+index 00000000000..77eb7f47393
+--- /dev/null
++++ b/board/amlogic/jethub-j200/jethub-j200.env
+@@ -0,0 +1,5 @@
++/*
++ * Keep BOOTP/DHCP retransmissions at most 2 s apart, as they were before
++ * the retransmission period started to grow up to 60 s.
++ */
++bootpretransmitperiodmax=2000

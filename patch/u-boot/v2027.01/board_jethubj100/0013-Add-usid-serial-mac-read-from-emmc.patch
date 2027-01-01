@@ -1,0 +1,114 @@
+From fbe45508d04739b8bbe61a8c8994d2dabc6fe4b6 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <adeep@lexina.in>
+Date: Tue, 5 Jul 2022 19:06:25 +0300
+Subject: [PATCH] Add usid/serial/mac read from emmc
+
+Read usid, serial and mac from the eMMC key storage in misc_init_r():
+set "usid" and "serial", derive "hwrev" and "perev" from usid (boot
+scripts pick the JetHub D1+ devicetree by perev) and set "ethaddr" from
+mac. Boards without a mac key keep the F0:57:8D fallback MAC derived
+from the SoC serial.
+---
+ board/amlogic/jethub-j100/jethub-j100.c | 74 +++++++++++++++++++++++++
+ 1 file changed, 74 insertions(+)
+
+diff --git a/board/amlogic/jethub-j100/jethub-j100.c b/board/amlogic/jethub-j100/jethub-j100.c
+index 79732864d03..02b79030e1a 100644
+--- a/board/amlogic/jethub-j100/jethub-j100.c
++++ b/board/amlogic/jethub-j100/jethub-j100.c
+@@ -4,6 +4,7 @@
+  * Author: Vyacheslav Bocharov <adeep@lexina.in>
+  */
+ 
++#include <command.h>
+ #include <dm.h>
+ #include <env.h>
+ #include <init.h>
+@@ -13,7 +14,73 @@
+ #include <asm/arch/sm.h>
+ #include <asm/arch/eth.h>
+ #include <asm/arch/mem.h>
++#include <linux/ctype.h>
+ #include <u-boot/crc.h>
++#if IS_ENABLED(CONFIG_UNIFY_KEY_MANAGE)
++#include <amlogic/keyunify.h>
++#endif
++
++#define JETHUB_KEY_LEN	64
++
++#if IS_ENABLED(CONFIG_UNIFY_KEY_MANAGE)
++/* Read an ASCII key from the eMMC key storage as a NUL-terminated string */
++static int jethub_read_key(const char *name, char *buf, size_t len)
++{
++	ssize_t size;
++	int i;
++
++	if (key_manage_query_size(name, &size) || size <= 0 || size >= len)
++		return -ENOENT;
++	if (key_manage_read(name, buf, size))
++		return -EIO;
++	buf[size] = '\0';
++	for (i = 0; i < size; i++)
++		if (!isascii(buf[i]))
++			return -EINVAL;
++
++	return 0;
++}
++
++/*
++ * The factory writes usid, serial and mac to the eMMC key storage.
++ * usid looks like "j100__04012201sw00016142005c": characters 6-7 hold the
++ * hardware revision, 8-9 the peripheral revision that boot scripts use to
++ * pick the device tree.
++ */
++static void jethub_load_keys(void)
++{
++	char key[JETHUB_KEY_LEN];
++	char rev[3];
++	u8 mac[ARP_HLEN];
++
++	if (run_command("store init", 0) ||
++	    run_command("keyman init 0x1234", 0))
++		return;
++
++	if (!jethub_read_key("usid", key, sizeof(key))) {
++		env_set("usid", key);
++		if (key[0] == 'j' && key[1] == '1' && strlen(key) >= 10) {
++			strlcpy(rev, &key[6], sizeof(rev));
++			env_set("hwrev", rev);
++			strlcpy(rev, &key[8], sizeof(rev));
++			env_set("perev", rev);
++		}
++	}
++
++	if (!jethub_read_key("serial", key, sizeof(key)))
++		env_set("serial", key);
++
++	if (!jethub_read_key("mac", key, sizeof(key)) && key[2] == ':') {
++		key[17] = '\0';
++		string_to_enetaddr(key, mac);
++		if (is_valid_ethaddr(mac)) {
++			eth_env_set_enetaddr("ethaddr", mac);
++			return;
++		}
++	}
++	printf("keyman read mac failed\n");
++}
++#endif
+ 
+ int misc_init_r(void)
+ {
+@@ -21,6 +88,13 @@ int misc_init_r(void)
+ 	char serial[SM_SERIAL_SIZE];
+ 	u16 sid;
+ 
++#if IS_ENABLED(CONFIG_UNIFY_KEY_MANAGE)
++	jethub_load_keys();
++#endif
++
++	if (env_get("ethaddr"))
++		return 0;
++
+ 	if (!meson_sm_get_serial(serial, SM_SERIAL_SIZE)) {
+ 		sid = crc32(0, (unsigned char *)serial, SM_SERIAL_SIZE) & 0xFFFF;
+ 		/* OUI registered fallback MAC address */

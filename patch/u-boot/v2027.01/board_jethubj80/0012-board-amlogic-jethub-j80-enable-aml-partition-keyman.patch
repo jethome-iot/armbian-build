@@ -1,0 +1,126 @@
+From 44ac944ae5244ab0dd6ccbec3191776c381137c5 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Tue, 15 Dec 2026 10:14:24 +0300
+Subject: [PATCH] board: amlogic: jethub-j80: enable aml partition/keyman
+
+Enable the Amlogic partition and key manager code and describe the
+JetHub H1 eFuse and unify keys in the U-Boot devicetree, as the factory
+burn tool does. usid, mac and serial live in eFuse on this board.
+
+The devicetree gets no /partitions node: the partition table comes from
+the reserved area of an eMMC written by the burn tool, and the
+partition check leaves an eMMC without it untouched.
+---
+ ...n-gxl-s905w-jethome-jethub-j80-u-boot.dtsi | 88 +++++++++++++++++++
+ configs/jethub_j80_defconfig                  |  6 ++
+ 2 files changed, 94 insertions(+)
+ create mode 100644 arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi
+
+diff --git a/arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi b/arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi
+new file mode 100644
+index 00000000000..b14f3d4e9c8
+--- /dev/null
++++ b/arch/arm/dts/meson-gxl-s905w-jethome-jethub-j80-u-boot.dtsi
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * Copyright (c) 2026 JetHome
++ * Author: Viacheslav Bocharov <adeep@lexina.in>
++ */
++
++/ {
++	efusekey: efusekey {
++		keynum = <5>;
++		key0 = <&key_0>;
++		key1 = <&key_1>;
++		key2 = <&key_2>;
++		key3 = <&key_3>;
++		key4 = <&key_4>;
++
++		key_0: key_0 {
++			keyname = "mac";
++			offset = <0>;
++			size = <6>;
++		};
++		key_1: key_1 {
++			keyname = "mac_bt";
++			offset = <6>;
++			size = <6>;
++		};
++		key_2: key_2 {
++			keyname = "mac_wifi";
++			offset = <12>;
++			size = <6>;
++		};
++		key_3: key_3 {
++			keyname = "usid";
++			offset = <18>;
++			size = <32>;
++		};
++		key_4: key_4 {
++			keyname = "serial";
++			offset = <50>;
++			size = <32>;
++		};
++	}; //End efusekey
++
++	unifykey {
++		compatible = "amlogic, unifykey";
++		status = "ok";
++		unifykey-num = <6>;
++		unifykey-index-0 = <&keysn_0>;
++		unifykey-index-1 = <&keysn_1>;
++		unifykey-index-2 = <&keysn_2>;
++		unifykey-index-3 = <&keysn_3>;
++		unifykey-index-4 = <&keysn_4>;
++		unifykey-index-5 = <&keysn_5>;
++
++		keysn_0: key_0 {
++			key-name = "usid";
++			key-device = "efuse";
++			key-permit = "read","write";
++		};
++		keysn_1: key_1 {
++			key-name = "mac";
++			key-device = "efuse";
++			key-permit = "read","write";
++		};
++		keysn_2: key_2 {
++			key-name = "mac_bt";
++			key-device = "normal";
++			key-permit = "read","write","del";
++			key-type  = "mac";
++		};
++		keysn_3: key_3 {
++			key-name = "mac_wifi";
++			key-device = "normal";
++			key-permit = "read","write","del";
++			key-type = "mac";
++		};
++		keysn_4: key_4 {
++			key-name = "serial";
++			key-device = "efuse";
++			key-permit = "read","write";
++		};
++		keysn_5:key_5 {
++			key-name = "deviceid";
++			key-device = "normal";
++			key-permit = "read","write","del";
++		};
++	}; //End unifykey
++};
++
+diff --git a/configs/jethub_j80_defconfig b/configs/jethub_j80_defconfig
+index 003e65db129..e0e9c9d6561 100644
+--- a/configs/jethub_j80_defconfig
++++ b/configs/jethub_j80_defconfig
+@@ -76,3 +76,9 @@ CONFIG_USB_GADGET_PRODUCT_NUM=0xfada
+ CONFIG_USB_GADGET_DWC2_OTG=y
+ CONFIG_USB_GADGET_DOWNLOAD=y
+ CONFIG_RANDOM_UUID=y
++CONFIG_AML_DRIVER=y
++CONFIG_UNIFY_KEY_MANAGE=y
++CONFIG_SECURE_STORAGE=y
++CONFIG_AML_STORAGE=y
++CONFIG_EFUSE=y
++CONFIG_AML_PARTITION=y

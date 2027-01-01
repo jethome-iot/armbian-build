@@ -1,0 +1,192 @@
+From 36156065923f96a7619f774896a78da7ea59d4b7 Mon Sep 17 00:00:00 2001
+From: Viacheslav Bocharov <v@baodeep.com>
+Date: Tue, 15 Dec 2026 10:14:24 +0300
+Subject: [PATCH] board: amlogic: jethub-j200: enable aml partition/keyman
+
+Enable the Amlogic partition and key manager code and describe the
+JetHub D2 eFuse and unify keys in the U-Boot devicetree, as the factory
+burn tool does. The eFuse key map matches the offsets misc_init_r()
+reads usid, mac and serial from.
+
+The devicetree gets no /partitions node: the partition table comes from
+the reserved area of an eMMC written by the burn tool, and the
+partition check leaves an eMMC without it untouched.
+---
+ .../meson-sm1-jethome-jethub-j200-u-boot.dtsi | 149 ++++++++++++++++++
+ configs/jethub_j200_defconfig                 |   7 +
+ 2 files changed, 156 insertions(+)
+
+diff --git a/arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi b/arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi
+index a6f11e8cdfb..1c00ed32959 100644
+--- a/arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi
++++ b/arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi
+@@ -11,3 +11,152 @@
+ &spifc {
+ 	status = "okay";
+ };
++
++/ {
++	efusekey: efusekey {
++		keynum = <5>;
++		key0 = <&key_0>;
++		key1 = <&key_1>;
++		key2 = <&key_2>;
++		key3 = <&key_3>;
++		key4 = <&key_4>;
++
++		key_0: key_0 {
++			keyname = "mac";
++			offset = <0>;
++			size = <6>;
++		};
++		key_1: key_1 {
++			keyname = "mac_bt";
++			offset = <6>;
++			size = <6>;
++		};
++		key_2: key_2 {
++			keyname = "mac_wifi";
++			offset = <12>;
++			size = <6>;
++		};
++		key_3: key_3 {
++			keyname = "usid";
++			offset = <18>;
++			size = <32>;
++		};
++		key_4: key_4 {
++			keyname = "serial";
++			offset = <50>;
++			size = <32>;
++		};
++	}; //End efusekey
++
++	unifykey{
++		compatible = "amlogic, unifykey";
++		status = "ok";
++		unifykey-num = <14>;
++		unifykey-index-0 = <&keysn_0>;
++		unifykey-index-1 = <&keysn_1>;
++		unifykey-index-2 = <&keysn_2>;
++		unifykey-index-3 = <&keysn_3>;
++		unifykey-index-4 = <&keysn_4>;
++		unifykey-index-5 = <&keysn_5>;
++		unifykey-index-6 = <&keysn_6>;
++		unifykey-index-7 = <&keysn_7>;
++		unifykey-index-8 = <&keysn_8>;
++		unifykey-index-9 = <&keysn_9>;
++		unifykey-index-10= <&keysn_10>;
++		unifykey-index-11= <&keysn_11>;
++		unifykey-index-12= <&keysn_12>;
++		unifykey-index-13= <&keysn_13>;
++		unifykey-index-14= <&keysn_14>;
++		unifykey-index-15= <&keysn_15>;
++		unifykey-index-16= <&keysn_16>;
++
++		keysn_0: key_0{
++			key-name = "usid";
++			key-device = "normal";
++			key-permit = "read","write","del";
++		};
++		keysn_1:key_1{
++			key-name = "mac";
++			key-device = "normal";
++			key-permit = "read","write","del";
++		};
++		keysn_2:key_2{
++			key-name = "hdcp";
++			key-device = "secure";
++			key-type = "sha1";
++			key-permit = "read","write","del";
++		};
++		keysn_3:key_3{
++			key-name = "secure_boot_set";
++			key-device = "efuse";
++			key-permit = "write";
++		};
++		keysn_4:key_4{
++			key-name = "mac_bt";
++			key-device = "normal";
++			key-permit = "read","write","del";
++			key-type  = "mac";
++		};
++		keysn_5:key_5{
++			key-name = "mac_wifi";
++			key-device = "normal";
++			key-permit = "read","write","del";
++			key-type = "mac";
++		};
++		keysn_6:key_6{
++			key-name = "hdcp2_tx";
++			key-device = "normal";
++			key-permit = "read","write","del";
++		};
++		keysn_7:key_7{
++			key-name = "hdcp2_rx";
++			key-device = "normal";
++			key-permit = "read","write","del";
++		};
++		keysn_8:key_8{
++			key-name = "widevinekeybox";
++			key-device = "secure";
++			key-permit = "read","write","del";
++		};
++		keysn_9:key_9{
++			key-name = "deviceid";
++			key-device = "normal";
++			key-permit = "read","write","del";
++		};
++		keysn_10:key_10{
++			key-name = "hdcp22_fw_private";
++			key-device = "secure";
++			key-permit = "read","write","del";
++		};
++		keysn_11:key_11{
++			key-name = "PlayReadykeybox25";
++			key-device = "secure";
++			key-permit = "read","write","del";
++		};
++		keysn_12:key_12{
++			key-name = "prpubkeybox";// PlayReady
++			key-device = "secure";
++			key-permit = "read","write","del";
++		};
++		keysn_13:key_13{
++			key-name = "prprivkeybox";// PlayReady
++			key-device = "secure";
++			key-permit = "read","write","del";
++		};
++		keysn_14:key_14{
++			key-name = "attestationkeybox";// attestation key
++			key-device = "secure";
++			key-permit = "read","write","del";
++		};
++		keysn_15:key_15{
++			key-name = "region_code";
++			key-device = "normal";
++			key-permit = "read","write","del";
++		};
++		keysn_16:key_16{
++			key-name = "netflix_mgkid";
++			key-device = "secure";
++			key-permit = "read","write","del";
++		};
++	};//End unifykey
++};
+diff --git a/configs/jethub_j200_defconfig b/configs/jethub_j200_defconfig
+index 88c76017e4b..6dc4b46af69 100644
+--- a/configs/jethub_j200_defconfig
++++ b/configs/jethub_j200_defconfig
+@@ -109,5 +109,12 @@ CONFIG_BMP_32BPP=y
+ CONFIG_RANDOM_UUID=y
+ CONFIG_CMD_PART=y
+ 
++CONFIG_AML_DRIVER=y
++CONFIG_UNIFY_KEY_MANAGE=y
++CONFIG_SECURE_STORAGE=y
++CONFIG_AML_STORAGE=y
++CONFIG_EFUSE=y
++CONFIG_AML_PARTITION=y
++
+ CONFIG_GPIO_HOG=y
+ CONFIG_CMD_SPI=y

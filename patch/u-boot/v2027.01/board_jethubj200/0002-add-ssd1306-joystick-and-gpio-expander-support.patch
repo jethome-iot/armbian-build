@@ -1,14 +1,14 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 7952cfa853f548a2d873ee8c6356171737a78f26 Mon Sep 17 00:00:00 2001
 From: Nikita Maslo <nikitamalco203@gmail.com>
 Date: Thu, 27 Nov 2025 17:30:11 +0300
-Subject: add ssd1306, joystick and gpio expander support
+Subject: [PATCH] add ssd1306, joystick and gpio expander support
 
 ---
- arch/arm/dts/meson-sm1-jethome-jethub-j200.dts | 78 +++++++++-
+ .../arm/dts/meson-sm1-jethome-jethub-j200.dts | 78 ++++++++++++++++++-
  1 file changed, 77 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/dts/meson-sm1-jethome-jethub-j200.dts b/arch/arm/dts/meson-sm1-jethome-jethub-j200.dts
-index 111111111111..222222222222 100644
+index d6d5ead5672..7b1b951a305 100644
 --- a/arch/arm/dts/meson-sm1-jethome-jethub-j200.dts
 +++ b/arch/arm/dts/meson-sm1-jethome-jethub-j200.dts
 @@ -11,7 +11,8 @@
@@ -110,6 +110,3 @@ index 111111111111..222222222222 100644
  };
  
  &efuse {
--- 
-Armbian
-

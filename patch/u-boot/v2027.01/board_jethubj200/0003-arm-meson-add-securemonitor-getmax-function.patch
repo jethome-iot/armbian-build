@@ -1,21 +1,21 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 8048ff1e667d87e661c3af096a248bbcf4462fd1 Mon Sep 17 00:00:00 2001
 From: Viacheslav Bocharov <adeep@lexina.in>
 Date: Mon, 12 Jan 2026 15:26:33 +0300
-Subject: arm: meson: add securemonitor getmax function
+Subject: [PATCH] arm: meson: add securemonitor getmax function
 
 Add sm getmax [name] cli function to get size of AmLogic soc efuse
 
 Signed-off-by: Viacheslav Bocharov <adeep@lexina.in>
 ---
- arch/arm/include/asm/arch-meson/sm.h |  9 ++++
- arch/arm/mach-meson/sm.c             | 18 +++++++
- cmd/meson/sm.c                       | 27 +++++++++-
+ arch/arm/include/asm/arch-meson/sm.h |  9 +++++++++
+ arch/arm/mach-meson/sm.c             | 18 ++++++++++++++++++
+ cmd/meson/sm.c                       | 27 ++++++++++++++++++++++++++-
  drivers/sm/meson-sm.c                |  1 +
  include/meson/sm.h                   |  1 +
  5 files changed, 55 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/include/asm/arch-meson/sm.h b/arch/arm/include/asm/arch-meson/sm.h
-index 111111111111..222222222222 100644
+index 4d614955fc2..127da9dcb1c 100644
 --- a/arch/arm/include/asm/arch-meson/sm.h
 +++ b/arch/arm/include/asm/arch-meson/sm.h
 @@ -83,6 +83,15 @@ int meson_sm_get_serial(void *buffer, size_t size);
@@ -35,7 +35,7 @@ index 111111111111..222222222222 100644
  	REBOOT_REASON_COLD = 0,
  	REBOOT_REASON_NORMAL = 1,
 diff --git a/arch/arm/mach-meson/sm.c b/arch/arm/mach-meson/sm.c
-index 111111111111..222222222222 100644
+index b1f91ca29ce..f9e46f0bb29 100644
 --- a/arch/arm/mach-meson/sm.c
 +++ b/arch/arm/mach-meson/sm.c
 @@ -78,6 +78,24 @@ ssize_t meson_sm_write_efuse(uintptr_t offset, void *buffer, size_t size)
@@ -64,7 +64,7 @@ index 111111111111..222222222222 100644
   * Helps to handle two flavors of cpu_id layouts:
   *
 diff --git a/cmd/meson/sm.c b/cmd/meson/sm.c
-index 111111111111..222222222222 100644
+index b69f8123ee2..66a579af71e 100644
 --- a/cmd/meson/sm.c
 +++ b/cmd/meson/sm.c
 @@ -152,12 +152,36 @@ free_buffer:
@@ -113,7 +113,7 @@ index 111111111111..222222222222 100644
 +	"sm getmax [name] - get max size of user accessible efuse and store to environment"
  );
 diff --git a/drivers/sm/meson-sm.c b/drivers/sm/meson-sm.c
-index 111111111111..222222222222 100644
+index 87eba1486db..fc84565a900 100644
 --- a/drivers/sm/meson-sm.c
 +++ b/drivers/sm/meson-sm.c
 @@ -166,6 +166,7 @@ static const struct meson_sm_data meson_sm_gxbb_data = {
@@ -125,7 +125,7 @@ index 111111111111..222222222222 100644
  		SET_CMD(MESON_SMC_CMD_EFUSE_WRITE, 0x82000031),
  		SET_CMD(MESON_SMC_CMD_CHIP_ID_GET, 0x82000044),
 diff --git a/include/meson/sm.h b/include/meson/sm.h
-index 111111111111..222222222222 100644
+index fbaab1f1ee0..99da308fb95 100644
 --- a/include/meson/sm.h
 +++ b/include/meson/sm.h
 @@ -9,6 +9,7 @@
@@ -136,6 +136,3 @@ index 111111111111..222222222222 100644
  	MESON_SMC_CMD_EFUSE_READ,  /* read efuse memory */
  	MESON_SMC_CMD_EFUSE_WRITE, /* write efuse memory */
  	MESON_SMC_CMD_CHIP_ID_GET, /* readh chip unique id */
--- 
-Armbian
-

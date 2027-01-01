@@ -1,27 +1,33 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 39ce88d1da3a64aa252a8d5adb8404e7abb0e82e Mon Sep 17 00:00:00 2001
 From: Viacheslav Bocharov <adeep@lexina.in>
 Date: Thu, 27 Jun 2024 16:20:54 +0300
-Subject: Add JetHub D2
+Subject: [PATCH] Add JetHub D2
 
 ---
- arch/arm/dts/Makefile                                  |   3 +-
- arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi |  13 +
- arch/arm/dts/meson-sm1-jethome-jethub-j200.dts         | 711 ++++++++++
- board/amlogic/jethub-j200/MAINTAINERS                  |   8 +
- board/amlogic/jethub-j200/Makefile                     |   6 +
- board/amlogic/jethub-j200/jethub-j200.c                |  89 ++
- configs/jethub_j200_defconfig                          | 120 ++
- doc/board/amlogic/index.rst                            |   1 +
- doc/board/amlogic/jethub-j200.rst                      |  50 +
- drivers/power/regulator/regulator-uclass.c             |   2 +-
- include/configs/jethub.h                               |   9 +
- 11 files changed, 1010 insertions(+), 2 deletions(-)
+ arch/arm/dts/Makefile                         |   3 +-
+ .../meson-sm1-jethome-jethub-j200-u-boot.dtsi |  13 +
+ .../arm/dts/meson-sm1-jethome-jethub-j200.dts | 711 ++++++++++++++++++
+ board/amlogic/jethub-j200/MAINTAINERS         |   8 +
+ board/amlogic/jethub-j200/Makefile            |   6 +
+ board/amlogic/jethub-j200/jethub-j200.c       |  92 +++
+ configs/jethub_j200_defconfig                 | 113 +++
+ doc/board/amlogic/index.rst                   |   1 +
+ doc/board/amlogic/jethub-j200.rst             |  50 ++
+ include/configs/jethub.h                      |   9 +
+ 10 files changed, 1005 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi
+ create mode 100644 arch/arm/dts/meson-sm1-jethome-jethub-j200.dts
+ create mode 100644 board/amlogic/jethub-j200/MAINTAINERS
+ create mode 100644 board/amlogic/jethub-j200/Makefile
+ create mode 100644 board/amlogic/jethub-j200/jethub-j200.c
+ create mode 100644 configs/jethub_j200_defconfig
+ create mode 100644 doc/board/amlogic/jethub-j200.rst
 
 diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
-index 111111111111..222222222222 100644
+index 22f10c8ecc5..14f2cf11121 100644
 --- a/arch/arm/dts/Makefile
 +++ b/arch/arm/dts/Makefile
-@@ -78,7 +78,8 @@ dtb-$(CONFIG_ARCH_S5P4418) += \
+@@ -55,7 +55,8 @@ dtb-$(CONFIG_ARCH_S5P4418) += \
  	s5p4418-nanopi2.dtb
  
  dtb-$(CONFIG_ARCH_MESON) += \
@@ -33,7 +39,7 @@ index 111111111111..222222222222 100644
  	tegra20-acer-a500-picasso.dtb \
 diff --git a/arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi b/arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi
 new file mode 100644
-index 000000000000..111111111111
+index 00000000000..a6f11e8cdfb
 --- /dev/null
 +++ b/arch/arm/dts/meson-sm1-jethome-jethub-j200-u-boot.dtsi
 @@ -0,0 +1,13 @@
@@ -52,7 +58,7 @@ index 000000000000..111111111111
 +};
 diff --git a/arch/arm/dts/meson-sm1-jethome-jethub-j200.dts b/arch/arm/dts/meson-sm1-jethome-jethub-j200.dts
 new file mode 100644
-index 000000000000..111111111111
+index 00000000000..d6d5ead5672
 --- /dev/null
 +++ b/arch/arm/dts/meson-sm1-jethome-jethub-j200.dts
 @@ -0,0 +1,711 @@
@@ -769,7 +775,7 @@ index 000000000000..111111111111
 +};
 diff --git a/board/amlogic/jethub-j200/MAINTAINERS b/board/amlogic/jethub-j200/MAINTAINERS
 new file mode 100644
-index 000000000000..111111111111
+index 00000000000..82f4e1c40fd
 --- /dev/null
 +++ b/board/amlogic/jethub-j200/MAINTAINERS
 @@ -0,0 +1,8 @@
@@ -783,7 +789,7 @@ index 000000000000..111111111111
 +F:	include/configs/jethub.h
 diff --git a/board/amlogic/jethub-j200/Makefile b/board/amlogic/jethub-j200/Makefile
 new file mode 100644
-index 000000000000..111111111111
+index 00000000000..cb1f5cbcb26
 --- /dev/null
 +++ b/board/amlogic/jethub-j200/Makefile
 @@ -0,0 +1,6 @@
@@ -795,10 +801,10 @@ index 000000000000..111111111111
 +obj-y	:= jethub-j200.o
 diff --git a/board/amlogic/jethub-j200/jethub-j200.c b/board/amlogic/jethub-j200/jethub-j200.c
 new file mode 100644
-index 000000000000..111111111111
+index 00000000000..29e30fcc639
 --- /dev/null
 +++ b/board/amlogic/jethub-j200/jethub-j200.c
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,92 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/*
 + * Copyright (C) 2024 JetHome
@@ -806,7 +812,6 @@ index 000000000000..111111111111
 + *
 + */
 +
-+//#include <common.h>
 +#include <dm.h>
 +#include <adc.h>
 +#include <env.h>
@@ -854,8 +859,8 @@ index 000000000000..111111111111
 +int misc_init_r(void)
 +{
 +	u8 mac_addr[EFUSE_MAC_SIZE];
-+	char serial[EFUSE_SN_SIZE];
-+	char usid[EFUSE_USID_SIZE];
++	char serial[EFUSE_SN_SIZE + 1];
++	char usid[EFUSE_USID_SIZE + 1];
 +	ssize_t len;
 +
 +	init_board_power();
@@ -874,15 +879,19 @@ index 000000000000..111111111111
 +	if (!env_get("serial")) {
 +		len = meson_sm_read_efuse(EFUSE_SN_OFFSET, serial,
 +					  EFUSE_SN_SIZE);
-+		if (len == EFUSE_SN_SIZE)
++		if (len == EFUSE_SN_SIZE) {
++			serial[EFUSE_SN_SIZE] = '\0';
 +			env_set("serial", serial);
++		}
 +	}
 +
 +	if (!env_get("usid")) {
 +		len = meson_sm_read_efuse(EFUSE_USID_OFFSET, usid,
 +					  EFUSE_USID_SIZE);
-+		if (len == EFUSE_USID_SIZE)
++		if (len == EFUSE_USID_SIZE) {
++			usid[EFUSE_USID_SIZE] = '\0';
 +			env_set("usid", usid);
++		}
 +	}
 +
 +	return 0;
@@ -890,10 +899,10 @@ index 000000000000..111111111111
 +
 diff --git a/configs/jethub_j200_defconfig b/configs/jethub_j200_defconfig
 new file mode 100644
-index 000000000000..111111111111
+index 00000000000..88c76017e4b
 --- /dev/null
 +++ b/configs/jethub_j200_defconfig
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,113 @@
 +CONFIG_OF_UPSTREAM=n
 +CONFIG_ARM=y
 +CONFIG_SYS_BOARD="jethub-j200"
@@ -938,7 +947,7 @@ index 000000000000..111111111111
 +CONFIG_CMD_REGULATOR=y
 +CONFIG_PARTITION_TYPE_GUID=y
 +CONFIG_OF_CONTROL=y
-+CONFIG_SYS_RELOC_GD_ENV_ADDR=y
++CONFIG_ENV_RELOC_GD_ENV_ADDR=y
 +CONFIG_ADC=y
 +CONFIG_SARADC_MESON=y
 +CONFIG_DFU_RAM=y
@@ -1005,20 +1014,13 @@ index 000000000000..111111111111
 +CONFIG_RANDOM_UUID=y
 +CONFIG_CMD_PART=y
 +
-+CONFIG_AML_DRIVER=y
-+CONFIG_UNIFY_KEY_MANAGE=y
-+CONFIG_SECURE_STORAGE=y
-+CONFIG_AML_STORAGE=y
-+CONFIG_EFUSE=y
-+CONFIG_AML_PARTITION=y
-+
 +CONFIG_GPIO_HOG=y
 +CONFIG_CMD_SPI=y
 diff --git a/doc/board/amlogic/index.rst b/doc/board/amlogic/index.rst
-index 111111111111..222222222222 100644
+index e8bb421ed8c..52cab20c709 100644
 --- a/doc/board/amlogic/index.rst
 +++ b/doc/board/amlogic/index.rst
-@@ -97,6 +97,7 @@ Board Documentation
+@@ -98,6 +98,7 @@ Board Documentation
     beelink-gtkingpro
     jethub-j80
     jethub-j100
@@ -1028,7 +1030,7 @@ index 111111111111..222222222222 100644
     khadas-vim3
 diff --git a/doc/board/amlogic/jethub-j200.rst b/doc/board/amlogic/jethub-j200.rst
 new file mode 100644
-index 000000000000..111111111111
+index 00000000000..00aee9decc5
 --- /dev/null
 +++ b/doc/board/amlogic/jethub-j200.rst
 @@ -0,0 +1,50 @@
@@ -1082,21 +1084,8 @@ index 000000000000..111111111111
 +    $ DEV=/dev/boot_device
 +    $ dd if=fip/u-boot.bin.sd.bin of=$DEV conv=fsync,notrunc bs=512 skip=1 seek=1
 +    $ dd if=fip/u-boot.bin.sd.bin of=$DEV conv=fsync,notrunc bs=1 count=440
-diff --git a/drivers/power/regulator/regulator-uclass.c b/drivers/power/regulator/regulator-uclass.c
-index 111111111111..222222222222 100644
---- a/drivers/power/regulator/regulator-uclass.c
-+++ b/drivers/power/regulator/regulator-uclass.c
-@@ -191,7 +191,7 @@ int regulator_set_enable(struct udevice *dev, bool enable)
- 			}
- 		}
- 	}
--
-+	printf("%s: %s, enable=%d, r=%d\n", __func__, dev->name, enable, ret);
- 	return ret;
- }
- 
 diff --git a/include/configs/jethub.h b/include/configs/jethub.h
-index 111111111111..222222222222 100644
+index 2c44bfc853e..699b2c3c899 100644
 --- a/include/configs/jethub.h
 +++ b/include/configs/jethub.h
 @@ -2,6 +2,7 @@
@@ -1122,6 +1111,3 @@ index 111111111111..222222222222 100644
  #else
  #define BOOTENV_DEV_RESCUE(devtypeu, devtypel, instance) \
  	"bootcmd_rescue=" \
--- 
-Armbian
-
